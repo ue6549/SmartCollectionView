@@ -14,6 +14,13 @@
 		13B07FC11A68108700A75B9A /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 13B07FB71A68108700A75B9A /* main.m */; };
 		7699B88040F8A987B510C191 /* libPods-SmartCollectionViewPOC-SmartCollectionViewPOCTests.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 19F6CBCC0A4E27FBF8BF4A61 /* libPods-SmartCollectionViewPOC-SmartCollectionViewPOCTests.a */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
+		9D441A212ED2354300678567 /* SmartCollectionItemManager.h in Headers */ = {isa = PBXBuildFile; fileRef = 9D441A1F2ED2354300678567 /* SmartCollectionItemManager.h */; };
+		9D441A222ED2354300678567 /* SmartCollectionItem.h in Headers */ = {isa = PBXBuildFile; fileRef = 9D441A1D2ED2354300678567 /* SmartCollectionItem.h */; };
+		9D441A232ED2354300678567 /* SmartCollectionItem.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D441A1E2ED2354300678567 /* SmartCollectionItem.m */; };
+		9D441A242ED2354300678567 /* SmartCollectionItemManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D441A202ED2354300678567 /* SmartCollectionItemManager.m */; };
+		9D441A262ED3204800678567 /* SmartCollectionViewLogging.h in Headers */ = {isa = PBXBuildFile; fileRef = 9D441A252ED3204800678567 /* SmartCollectionViewLogging.h */; };
+		9D441A292ED3749E00678567 /* SmartCollectionItemShadowView.h in Headers */ = {isa = PBXBuildFile; fileRef = 9D441A272ED3749E00678567 /* SmartCollectionItemShadowView.h */; };
+		9D441A2A2ED3749E00678567 /* SmartCollectionItemShadowView.m in Sources */ = {isa = PBXBuildFile; fileRef = 9D441A282ED3749E00678567 /* SmartCollectionItemShadowView.m */; };
 		9DDB2FB42EAE8F3F00D5E7F1 /* SmartCollectionView.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DDB2FB02EAE8F3F00D5E7F1 /* SmartCollectionView.m */; };
 		9DDB2FB52EAE8F3F00D5E7F1 /* SmartCollectionViewManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DDB2FB22EAE8F3F00D5E7F1 /* SmartCollectionViewManager.m */; };
 		9DDB2FBD2EAEAD2600D5E7F1 /* HorizontalListLayoutProvider.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DDB2FB72EAEAD2600D5E7F1 /* HorizontalListLayoutProvider.m */; };
@@ -26,8 +33,6 @@
 		9DDB2FC62EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DDB2FC52EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.m */; };
 		9DDB2FC72EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.h in Headers */ = {isa = PBXBuildFile; fileRef = 9DDB2FC42EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.h */; };
 		9DDB30A12EB63C1E00D5E7F1 /* SmartCollectionViewLocalData.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DDB30A02EB63C1E00D5E7F1 /* SmartCollectionViewLocalData.m */; };
-		9DDB30AA2EB6444300D5E7F1 /* SmartCollectionViewWrapperView.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DDB30A82EB6444300D5E7F1 /* SmartCollectionViewWrapperView.m */; };
-		9DDB30AB2EB6444300D5E7F1 /* SmartCollectionViewWrapperView.h in Headers */ = {isa = PBXBuildFile; fileRef = 9DDB30A72EB6444300D5E7F1 /* SmartCollectionViewWrapperView.h */; };
 		9DF2A1012F1234567890ABCD /* SmartCollectionViewLayoutSpec.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DF2A0022F1234567890ABCD /* SmartCollectionViewLayoutSpec.m */; };
 		9DF2A1022F1234567890ABCD /* SmartCollectionViewLayoutCache.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DF2A0042F1234567890ABCD /* SmartCollectionViewLayoutCache.m */; };
 		9DF2A1032F1234567890ABCD /* SmartCollectionViewVisibilityTracker.m in Sources */ = {isa = PBXBuildFile; fileRef = 9DF2A0062F1234567890ABCD /* SmartCollectionViewVisibilityTracker.m */; };
@@ -65,6 +70,13 @@
 		5DCACB8F33CDC322A6C60F78 /* libPods-SmartCollectionViewPOC.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-SmartCollectionViewPOC.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = SmartCollectionViewPOC/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		89C6BE57DB24E9ADA2F236DE /* Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests.release.xcconfig"; path = "Target Support Files/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests.release.xcconfig"; sourceTree = "<group>"; };
+		9D441A1D2ED2354300678567 /* SmartCollectionItem.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionItem.h; sourceTree = "<group>"; };
+		9D441A1E2ED2354300678567 /* SmartCollectionItem.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SmartCollectionItem.m; sourceTree = "<group>"; };
+		9D441A1F2ED2354300678567 /* SmartCollectionItemManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionItemManager.h; sourceTree = "<group>"; };
+		9D441A202ED2354300678567 /* SmartCollectionItemManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SmartCollectionItemManager.m; sourceTree = "<group>"; };
+		9D441A252ED3204800678567 /* SmartCollectionViewLogging.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionViewLogging.h; sourceTree = "<group>"; };
+		9D441A272ED3749E00678567 /* SmartCollectionItemShadowView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionItemShadowView.h; sourceTree = "<group>"; };
+		9D441A282ED3749E00678567 /* SmartCollectionItemShadowView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SmartCollectionItemShadowView.m; sourceTree = "<group>"; };
 		9DDB2FAF2EAE8F3F00D5E7F1 /* SmartCollectionView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionView.h; sourceTree = "<group>"; };
 		9DDB2FB02EAE8F3F00D5E7F1 /* SmartCollectionView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SmartCollectionView.m; sourceTree = "<group>"; };
 		9DDB2FB12EAE8F3F00D5E7F1 /* SmartCollectionViewManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionViewManager.h; sourceTree = "<group>"; };
@@ -80,8 +92,6 @@
 		9DDB2FC52EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SmartCollectionViewShadowView.m; sourceTree = "<group>"; };
 		9DDB309F2EB63C1E00D5E7F1 /* SmartCollectionViewLocalData.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionViewLocalData.h; sourceTree = "<group>"; };
 		9DDB30A02EB63C1E00D5E7F1 /* SmartCollectionViewLocalData.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SmartCollectionViewLocalData.m; sourceTree = "<group>"; };
-		9DDB30A72EB6444300D5E7F1 /* SmartCollectionViewWrapperView.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionViewWrapperView.h; sourceTree = "<group>"; };
-		9DDB30A82EB6444300D5E7F1 /* SmartCollectionViewWrapperView.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SmartCollectionViewWrapperView.m; sourceTree = "<group>"; };
 		9DF2A0012F1234567890ABCD /* SmartCollectionViewLayoutSpec.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionViewLayoutSpec.h; sourceTree = "<group>"; };
 		9DF2A0022F1234567890ABCD /* SmartCollectionViewLayoutSpec.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SmartCollectionViewLayoutSpec.m; sourceTree = "<group>"; };
 		9DF2A0032F1234567890ABCD /* SmartCollectionViewLayoutCache.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SmartCollectionViewLayoutCache.h; sourceTree = "<group>"; };
@@ -185,34 +195,103 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		9DDB2FB32EAE8F3F00D5E7F1 /* SmartCollectionView */ = {
+		9D441A2B2ED374AA00678567 /* SmartCollectionItem */ = {
+			isa = PBXGroup;
+			children = (
+				9D441A1D2ED2354300678567 /* SmartCollectionItem.h */,
+				9D441A1E2ED2354300678567 /* SmartCollectionItem.m */,
+				9D441A272ED3749E00678567 /* SmartCollectionItemShadowView.h */,
+				9D441A282ED3749E00678567 /* SmartCollectionItemShadowView.m */,
+				9D441A1F2ED2354300678567 /* SmartCollectionItemManager.h */,
+				9D441A202ED2354300678567 /* SmartCollectionItemManager.m */,
+			);
+			path = SmartCollectionItem;
+			sourceTree = "<group>";
+		};
+		9D441A2C2ED374DD00678567 /* SmartCollectionViewScheduler */ = {
+			isa = PBXGroup;
+			children = (
+				9DDB2FBB2EAEAD2600D5E7F1 /* SmartCollectionViewScheduler.h */,
+				9DDB2FBC2EAEAD2600D5E7F1 /* SmartCollectionViewScheduler.m */,
+			);
+			path = SmartCollectionViewScheduler;
+			sourceTree = "<group>";
+		};
+		9D441A2D2ED3750D00678567 /* SmartCollectionViewMountController */ = {
+			isa = PBXGroup;
+			children = (
+				9DDB2FB92EAEAD2600D5E7F1 /* SmartCollectionViewMountController.h */,
+				9DDB2FBA2EAEAD2600D5E7F1 /* SmartCollectionViewMountController.m */,
+			);
+			path = SmartCollectionViewMountController;
+			sourceTree = "<group>";
+		};
+		9D441A2E2ED3752000678567 /* SmartCollectionViewLayoutProviders */ = {
+			isa = PBXGroup;
+			children = (
+				9DDB2FB62EAEAD2600D5E7F1 /* HorizontalListLayoutProvider.h */,
+				9DDB2FB72EAEAD2600D5E7F1 /* HorizontalListLayoutProvider.m */,
+				9DDB2FB82EAEAD2600D5E7F1 /* SmartCollectionViewLayoutProvider.h */,
+			);
+			path = SmartCollectionViewLayoutProviders;
+			sourceTree = "<group>";
+		};
+		9D441A2F2ED3754600678567 /* SmartCollectionView */ = {
 			isa = PBXGroup;
 			children = (
 				9DDB2FAF2EAE8F3F00D5E7F1 /* SmartCollectionView.h */,
 				9DDB2FB02EAE8F3F00D5E7F1 /* SmartCollectionView.m */,
 				9DDB2FC42EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.h */,
 				9DDB2FC52EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.m */,
+				9DDB2FB12EAE8F3F00D5E7F1 /* SmartCollectionViewManager.h */,
+				9DDB2FB22EAE8F3F00D5E7F1 /* SmartCollectionViewManager.m */,
+			);
+			path = SmartCollectionView;
+			sourceTree = "<group>";
+		};
+		9D441A302ED3755700678567 /* SmartCollectionViewEventBus */ = {
+			isa = PBXGroup;
+			children = (
+				9DF2A0072F1234567890ABCD /* SmartCollectionViewEventBus.h */,
+				9DF2A0082F1234567890ABCD /* SmartCollectionViewEventBus.m */,
+			);
+			path = SmartCollectionViewEventBus;
+			sourceTree = "<group>";
+		};
+		9D441A312ED3757600678567 /* SmartCollectionViewVisibilityTracker */ = {
+			isa = PBXGroup;
+			children = (
+				9DF2A0052F1234567890ABCD /* SmartCollectionViewVisibilityTracker.h */,
+				9DF2A0062F1234567890ABCD /* SmartCollectionViewVisibilityTracker.m */,
+			);
+			path = SmartCollectionViewVisibilityTracker;
+			sourceTree = "<group>";
+		};
+		9D441A322ED3758800678567 /* SmartCollectionViewLayoutManagement */ = {
+			isa = PBXGroup;
+			children = (
 				9DDB309F2EB63C1E00D5E7F1 /* SmartCollectionViewLocalData.h */,
 				9DDB30A02EB63C1E00D5E7F1 /* SmartCollectionViewLocalData.m */,
-				9DDB30A72EB6444300D5E7F1 /* SmartCollectionViewWrapperView.h */,
-				9DDB30A82EB6444300D5E7F1 /* SmartCollectionViewWrapperView.m */,
 				9DF2A0012F1234567890ABCD /* SmartCollectionViewLayoutSpec.h */,
 				9DF2A0022F1234567890ABCD /* SmartCollectionViewLayoutSpec.m */,
 				9DF2A0032F1234567890ABCD /* SmartCollectionViewLayoutCache.h */,
 				9DF2A0042F1234567890ABCD /* SmartCollectionViewLayoutCache.m */,
-				9DF2A0052F1234567890ABCD /* SmartCollectionViewVisibilityTracker.h */,
-				9DF2A0062F1234567890ABCD /* SmartCollectionViewVisibilityTracker.m */,
-				9DF2A0072F1234567890ABCD /* SmartCollectionViewEventBus.h */,
-				9DF2A0082F1234567890ABCD /* SmartCollectionViewEventBus.m */,
-				9DDB2FB12EAE8F3F00D5E7F1 /* SmartCollectionViewManager.h */,
-				9DDB2FB22EAE8F3F00D5E7F1 /* SmartCollectionViewManager.m */,
-				9DDB2FB62EAEAD2600D5E7F1 /* HorizontalListLayoutProvider.h */,
-				9DDB2FB72EAEAD2600D5E7F1 /* HorizontalListLayoutProvider.m */,
-				9DDB2FB82EAEAD2600D5E7F1 /* SmartCollectionViewLayoutProvider.h */,
-				9DDB2FB92EAEAD2600D5E7F1 /* SmartCollectionViewMountController.h */,
-				9DDB2FBA2EAEAD2600D5E7F1 /* SmartCollectionViewMountController.m */,
-				9DDB2FBB2EAEAD2600D5E7F1 /* SmartCollectionViewScheduler.h */,
-				9DDB2FBC2EAEAD2600D5E7F1 /* SmartCollectionViewScheduler.m */,
+			);
+			path = SmartCollectionViewLayoutManagement;
+			sourceTree = "<group>";
+		};
+		9DDB2FB32EAE8F3F00D5E7F1 /* SmartCollectionView */ = {
+			isa = PBXGroup;
+			children = (
+				9D441A252ED3204800678567 /* SmartCollectionViewLogging.h */,
+				9D441A2B2ED374AA00678567 /* SmartCollectionItem */,
+				9D441A2F2ED3754600678567 /* SmartCollectionView */,
+				9D441A322ED3758800678567 /* SmartCollectionViewLayoutManagement */,
+				9D441A312ED3757600678567 /* SmartCollectionViewVisibilityTracker */,
+				9D441A302ED3755700678567 /* SmartCollectionViewEventBus */,
+				9D441A2E2ED3752000678567 /* SmartCollectionViewLayoutProviders */,
+				9D441A2D2ED3750D00678567 /* SmartCollectionViewMountController */,
+				9D441A2C2ED374DD00678567 /* SmartCollectionViewScheduler */,
 			);
 			path = SmartCollectionView;
 			sourceTree = "<group>";
@@ -237,10 +316,13 @@
 			files = (
 				9DDB2FC02EAEAD2600D5E7F1 /* SmartCollectionViewScheduler.h in Headers */,
 				9DDB2FC12EAEAD2600D5E7F1 /* SmartCollectionViewLayoutProvider.h in Headers */,
+				9D441A292ED3749E00678567 /* SmartCollectionItemShadowView.h in Headers */,
 				9DDB2FC72EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.h in Headers */,
 				9DDB2FC22EAEAD2600D5E7F1 /* HorizontalListLayoutProvider.h in Headers */,
+				9D441A212ED2354300678567 /* SmartCollectionItemManager.h in Headers */,
+				9D441A222ED2354300678567 /* SmartCollectionItem.h in Headers */,
 				9DDB2FC32EAEAD2600D5E7F1 /* SmartCollectionViewMountController.h in Headers */,
-				9DDB30AB2EB6444300D5E7F1 /* SmartCollectionViewWrapperView.h in Headers */,
+				9D441A262ED3204800678567 /* SmartCollectionViewLogging.h in Headers */,
 				9DF2A1042F1234567890ABCD /* SmartCollectionViewLayoutSpec.h in Headers */,
 				9DF2A1052F1234567890ABCD /* SmartCollectionViewLayoutCache.h in Headers */,
 				9DF2A1062F1234567890ABCD /* SmartCollectionViewVisibilityTracker.h in Headers */,
@@ -375,9 +457,13 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-SmartCollectionViewPOC/Pods-SmartCollectionViewPOC-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
+			inputPaths = (
+			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-SmartCollectionViewPOC/Pods-SmartCollectionViewPOC-frameworks-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -436,9 +522,13 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
+			inputPaths = (
+			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests-frameworks-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -453,9 +543,13 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-SmartCollectionViewPOC/Pods-SmartCollectionViewPOC-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
+			inputPaths = (
+			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-SmartCollectionViewPOC/Pods-SmartCollectionViewPOC-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -470,9 +564,13 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
+			inputPaths = (
+			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests/Pods-SmartCollectionViewPOC-SmartCollectionViewPOCTests-resources-${CONFIGURATION}-output-files.xcfilelist",
+			);
+			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -514,10 +612,10 @@
 			buildActionMask = 2147483647;
 			files = (
 				9DDB2FB42EAE8F3F00D5E7F1 /* SmartCollectionView.m in Sources */,
+				9D441A2A2ED3749E00678567 /* SmartCollectionItemShadowView.m in Sources */,
 				9DDB2FC62EB61D9A00D5E7F1 /* SmartCollectionViewShadowView.m in Sources */,
 				9DDB30A12EB63C1E00D5E7F1 /* SmartCollectionViewLocalData.m in Sources */,
 				9DDB2FB52EAE8F3F00D5E7F1 /* SmartCollectionViewManager.m in Sources */,
-				9DDB30AA2EB6444300D5E7F1 /* SmartCollectionViewWrapperView.m in Sources */,
 				13B07FBC1A68108700A75B9A /* AppDelegate.mm in Sources */,
 				13B07FC11A68108700A75B9A /* main.m in Sources */,
 				9DDB2FBD2EAEAD2600D5E7F1 /* HorizontalListLayoutProvider.m in Sources */,
@@ -525,6 +623,8 @@
 				9DDB2FBF2EAEAD2600D5E7F1 /* SmartCollectionViewScheduler.m in Sources */,
 				9DF2A1012F1234567890ABCD /* SmartCollectionViewLayoutSpec.m in Sources */,
 				9DF2A1022F1234567890ABCD /* SmartCollectionViewLayoutCache.m in Sources */,
+				9D441A232ED2354300678567 /* SmartCollectionItem.m in Sources */,
+				9D441A242ED2354300678567 /* SmartCollectionItemManager.m in Sources */,
 				9DF2A1032F1234567890ABCD /* SmartCollectionViewVisibilityTracker.m in Sources */,
 				9DF2A1072F1234567890ABCD /* SmartCollectionViewEventBus.m in Sources */,
 			);

@@ -104,6 +104,29 @@ static const NSTimeInterval kDefaultRangeThrottleMs = 120.0;    // coarse update
     self.owner.onRequestItems(@{ @"indices": indices });
 }
 
+- (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
+           activationMap:(NSDictionary<NSNumber *, NSString *> *)activationMap
+              bufferRange:(NSRange)bufferRange
+{
+    if (!self.owner.onUpdateIndices) {
+        return;
+    }
+
+    // Convert activationMap from NSNumber keys to numeric keys for JS
+    // JS expects numeric keys, not strings
+    NSMutableDictionary *jsActivationMap = [NSMutableDictionary dictionary];
+    [activationMap enumerateKeysAndObjectsUsingBlock:^(NSNumber *key, NSString *value, BOOL *stop) {
+        // Use numeric key directly (NSNumber will be converted to number in JS)
+        jsActivationMap[key] = value;
+    }];
+
+    self.owner.onUpdateIndices(@{
+        @"requestedIndices": requestedIndices ?: @[],
+        @"activationMap": jsActivationMap,
+        @"bufferRange": @[@(bufferRange.location), @(NSMaxRange(bufferRange) - 1)] // [start, end] inclusive
+    });
+}
+
 - (void)emitScrollBeginDrag
 {
     if (self.owner.onScrollBeginDrag) {
