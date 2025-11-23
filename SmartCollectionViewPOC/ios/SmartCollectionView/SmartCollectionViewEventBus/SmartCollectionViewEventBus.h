@@ -20,6 +20,9 @@ NS_ASSUME_NONNULL_BEGIN
                      visible:(CGSize)visibleSize;
 - (void)emitVisibleRange:(NSRange)range;
 - (void)emitRequestItems:(NSArray<NSNumber *> *)indices;
+- (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
+           activationMap:(NSDictionary<NSNumber *, NSString *> *)activationMap
+              bufferRange:(NSRange)bufferRange;
 - (void)emitScrollBeginDrag;
 - (void)emitScrollEndDrag;
 - (void)emitMomentumScrollBegin;

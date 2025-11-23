@@ -8,12 +8,7 @@
 #import <React/RCTBridge+Private.h>
 #import <React/RCTUIManager.h>
 #import <yoga/Yoga.h>
-
-#ifdef DEBUG
-//#define SCVShadowLog(fmt, ...) NSLog(@"[SCVShadow] " fmt, ##__VA_ARGS__)
-//#else
-#define SCVShadowLog(fmt, ...)
-#endif
+#import "SmartCollectionViewLogging.h"
 
 @interface SmartCollectionViewShadowView ()
 
@@ -21,6 +16,7 @@
 @property (nonatomic, assign) BOOL needsLayoutUpdate;
 @property (nonatomic, assign) NSInteger localDataVersion;
 @property (nonatomic, assign) CGFloat currentMaxHeight;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, SmartCollectionViewItemMetadata *> *metadataPool; // Reuse metadata objects
 
 @end
 
@@ -36,6 +32,7 @@
         _currentMaxHeight = 0;
         _horizontal = YES;
         _estimatedItemSize = CGSizeMake(100, 80);
+        _metadataPool = [NSMutableDictionary dictionary];
         
         // Note: Cannot use measureFunc because Yoga doesn't allow nodes with
         // measure functions to have children. Instead, we calculate height
@@ -99,12 +96,27 @@
 {
     [super layoutSubviewsWithContext:layoutContext];
     
-    // Calculate max height from children after Yoga has laid them out
-    // This allows us to measure children's actual sizes
+    // Only apply height calculation for horizontal layout
+    // Vertical list, grid layouts will have different calculations
+    if (!_horizontal) {
+        [self updateLocalDataIfNeeded];
+        return;
+    }
+    
+    // Get current height from layout metrics (persists across buffer changes)
+    CGFloat currentHeight = self.layoutMetrics.frame.size.height;
+    if (currentHeight == 0) {
+        currentHeight = self.layoutMetrics.contentFrame.size.height;
+    }
+    
+    // Calculate max height from currently rendered children
     CGFloat newMaxHeight = [self calculateMaxItemHeight];
     
-    SCVShadowLog(@"layoutSubviewsWithContext: currentMaxHeight=%.2f, newMaxHeight=%.2f, children=%lu", 
-                 _currentMaxHeight, newMaxHeight, (unsigned long)_mutableChildShadowViews.count);
+    SCVShadowLog(@"layoutSubviewsWithContext: currentHeight=%.2f, newMaxHeight=%.2f, children=%lu", 
+                 currentHeight, newMaxHeight, (unsigned long)_mutableChildShadowViews.count);
+    
+    // Use max of current height vs new proposed height (ensures height never shrinks)
+    CGFloat finalHeight = MAX(currentHeight, newMaxHeight);
     
     // Check if we have children that haven't been laid out yet (zero height)
     // If so, we might need another layout pass to get their real sizes
@@ -121,15 +133,16 @@
         }
     }
     
-    if (newMaxHeight > 0 && newMaxHeight != _currentMaxHeight) {
-        SCVShadowLog(@"Max height changed: %.2f -> %.2f, setting height via property setter", _currentMaxHeight, newMaxHeight);
-        _currentMaxHeight = newMaxHeight;
+    if (finalHeight > 0 && finalHeight != currentHeight) {
+        SCVShadowLog(@"Height changed: %.2f -> %.2f (current: %.2f, new: %.2f), setting height via property setter", 
+                     currentHeight, finalHeight, currentHeight, newMaxHeight);
+        _currentMaxHeight = finalHeight;
         
         // Use property setter instead of direct Yoga API - this should handle dirty marking automatically
-        YGValue heightValue = {newMaxHeight, YGUnitPoint};
+        YGValue heightValue = {finalHeight, YGUnitPoint};
         self.height = heightValue;
         
-        SCVShadowLog(@"Set height property to %.2f, marking dirty to trigger relayout", newMaxHeight);
+        SCVShadowLog(@"Set height property to %.2f, marking dirty to trigger relayout", finalHeight);
         
         // Mark ourselves as dirty to ensure our height change triggers a relayout
         [self dirtyLayout];
@@ -138,7 +151,7 @@
         if (self.superview) {
             [self.superview dirtyLayout];
         }
-    } else if (hasUnlaidOutChildren && _currentMaxHeight > 0) {
+    } else if (hasUnlaidOutChildren && currentHeight > 0) {
         // We have children that haven't been laid out yet, but we have a current height
         // Mark as dirty to force another layout pass where children should have valid sizes
         SCVShadowLog(@"⚠️  Has unlaid-out children, marking dirty to force another layout pass");
@@ -146,11 +159,12 @@
         if (self.superview) {
             [self.superview dirtyLayout];
         }
-    } else if (_currentMaxHeight == 0 && newMaxHeight == 0 && _estimatedItemSize.height > 0) {
+    } else if (currentHeight == 0 && newMaxHeight == 0 && _estimatedItemSize.height > 0) {
         // Use estimated height if no children yet
         SCVShadowLog(@"Using estimated height: %.2f", _estimatedItemSize.height);
         YGValue heightValue = {_estimatedItemSize.height, YGUnitPoint};
         self.height = heightValue;
+        _currentMaxHeight = _estimatedItemSize.height;
         
         // Mark ourselves as dirty
         [self dirtyLayout];
@@ -159,8 +173,8 @@
         if (self.superview) {
             [self.superview dirtyLayout];
         }
-    } else if (newMaxHeight == _currentMaxHeight && _currentMaxHeight > 0) {
-        SCVShadowLog(@"Height unchanged at %.2f", _currentMaxHeight);
+    } else if (finalHeight == currentHeight && currentHeight > 0) {
+        SCVShadowLog(@"Height unchanged at %.2f", currentHeight);
     }
     
     [self updateLocalDataIfNeeded];
@@ -180,22 +194,51 @@
 
     NSMutableArray<SmartCollectionViewItemMetadata *> *items = [NSMutableArray arrayWithCapacity:_mutableChildShadowViews.count];
 
+    // Only process _mutableChildShadowViews (already bounded by JS renderedIndices)
     NSInteger index = 0;
     for (RCTShadowView *shadowView in _mutableChildShadowViews) {
+        NSNumber *reactTag = shadowView.reactTag;
+        
+        // Reuse existing metadata if available
+        SmartCollectionViewItemMetadata *metadata = _metadataPool[reactTag];
+        if (!metadata) {
+            // Create new only if doesn't exist
+            metadata = [[SmartCollectionViewItemMetadata alloc] initWithReactTag:reactTag 
+                                                                             size:CGSizeZero 
+                                                                            index:index 
+                                                                          version:0];
+            _metadataPool[reactTag] = metadata;
+        }
+        
+        // Update existing metadata (don't create new)
         RCTLayoutMetrics metrics = shadowView.layoutMetrics;
         CGSize size = metrics.frame.size;
-
         if (CGSizeEqualToSize(size, CGSizeZero)) {
-            // Fallback to intrinsic content size if available
-            size = shadowView.layoutMetrics.contentFrame.size;
+            size = metrics.contentFrame.size;
         }
-
-        SmartCollectionViewItemMetadata *metadata = [[SmartCollectionViewItemMetadata alloc] initWithReactTag:shadowView.reactTag
-                                                                                                            size:size
-                                                                                                           index:index
-                                                                                                          version:_localDataVersion];
+        
+        // Only update if changed
+        if (!CGSizeEqualToSize(metadata.size, size) || metadata.index != index) {
+            metadata.size = size;
+            metadata.index = index;
+            metadata.version = _localDataVersion;
+        }
+        
         [items addObject:metadata];
         index++;
+    }
+    
+    // Clean up metadata for removed children
+    NSMutableSet<NSNumber *> *currentTags = [NSMutableSet set];
+    for (RCTShadowView *sv in _mutableChildShadowViews) {
+        if (sv.reactTag) {
+            [currentTags addObject:sv.reactTag];
+        }
+    }
+    for (NSNumber *tag in [_metadataPool.allKeys copy]) {
+        if (![currentTags containsObject:tag]) {
+            [_metadataPool removeObjectForKey:tag];
+        }
     }
 
     SmartCollectionViewLocalData *localData = [[SmartCollectionViewLocalData alloc] initWithItems:[items copy]
@@ -270,10 +313,15 @@
 
 - (CGFloat)calculateMaxItemHeight
 {
+    // Only for horizontal layout - vertical/grid layouts have different calculations
+    if (!_horizontal) {
+        return 0;
+    }
+    
     CGFloat maxHeight = 0;
     NSInteger itemsWithValidHeight = 0;
     
-    // Iterate through child shadow views and find max height
+    // Iterate through child shadow views and find max height from currently rendered indices
     for (RCTShadowView *childShadow in _mutableChildShadowViews) {
         RCTLayoutMetrics metrics = childShadow.layoutMetrics;
         CGSize size = metrics.frame.size;
@@ -313,3 +361,4 @@
 }
 
 @end
+

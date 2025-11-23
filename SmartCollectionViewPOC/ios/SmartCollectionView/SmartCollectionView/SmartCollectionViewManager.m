@@ -5,12 +5,7 @@
 #import <React/RCTUIManager.h>
 #import <React/RCTBridge.h>
 #import <React/RCTLog.h>
-
-#ifdef DEBUG
-//#define SCVManagerLog(fmt, ...) RCTLogInfo(@"[SCVManager] " fmt, ##__VA_ARGS__)
-//#else
-#define SCVManagerLog(fmt, ...)
-#endif
+#import "SmartCollectionViewLogging.h"
 
 @implementation SmartCollectionViewManager
 
@@ -48,6 +43,7 @@ RCT_EXPORT_VIEW_PROPERTY(totalItemCount, NSInteger)
 
 // Export events
 RCT_EXPORT_VIEW_PROPERTY(onRequestItems, RCTDirectEventBlock)
+RCT_EXPORT_VIEW_PROPERTY(onUpdateIndices, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onVisibleRangeChange, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onScroll, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onScrollBeginDrag, RCTDirectEventBlock)

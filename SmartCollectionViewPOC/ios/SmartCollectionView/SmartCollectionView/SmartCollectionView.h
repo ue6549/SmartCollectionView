@@ -28,6 +28,7 @@
 
 // Events
 @property (nonatomic, copy) RCTDirectEventBlock onRequestItems;
+@property (nonatomic, copy) RCTDirectEventBlock onUpdateIndices;
 @property (nonatomic, copy) RCTDirectEventBlock onVisibleRangeChange;
 @property (nonatomic, copy) RCTDirectEventBlock onScroll;
 @property (nonatomic, copy) RCTDirectEventBlock onScrollBeginDrag;
@@ -41,7 +42,7 @@
 @property (nonatomic, strong, readonly) UIView *containerView;
 
 // Data and layout
-@property (nonatomic, strong, readonly) NSMutableArray<UIView *> *virtualItems;
+@property (nonatomic, strong, readonly) NSMutableDictionary<NSNumber *, UIView *> *virtualItems;
 @property (nonatomic, strong, readonly) NSMutableArray<NSNumber *> *cumulativeOffsets;
 @property (nonatomic, assign, readonly) NSRange lastComputedRange;
 @property (nonatomic, assign, readonly) BOOL needsFullRecompute;
@@ -71,6 +72,8 @@
 - (void)mountItemsBatched:(NSArray *)items batchSize:(NSInteger)size;
 - (void)mountItemAtIndex:(NSInteger)index;
 - (void)unmountItemAtIndex:(NSInteger)index;
+- (void)demoteItemAtIndex:(NSInteger)index; // Phase 1: overscan → buffer
+- (void)removeItemOutsideBuffer:(NSInteger)index; // Phase 1: buffer → outside
 - (void)requestItemsForVisibleRange;
 - (BOOL)hasRenderedItemAtIndex:(NSInteger)index;
 - (NSRange)expandRangeWithOverscan:(NSRange)range;
