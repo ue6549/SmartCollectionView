@@ -14,6 +14,13 @@
 #define SCV_LOG_REUSE_POOL 0     // Reuse pool logs
 #define SCV_LOG_DEBUG_MEMORY 0   // Memory leak debugging logs
 
+// Flicker diagnosis log types - ENABLED for instrumentation
+#define SCV_LOG_FLICKER 1        // Flicker-specific diagnostics
+#define SCV_LOG_RENDER 1         // Render/re-render tracking
+#define SCV_LOG_FRAME 1          // Frame update tracking
+#define SCV_LOG_STATE 1          // State change tracking
+#define SCV_LOG_PERF 1           // Performance markers
+
 #ifdef DEBUG
     // General SCV logs
     #if SCV_LOG_GENERAL
@@ -49,6 +56,41 @@
     #else
         #define SCVMemoryLog(fmt, ...)
     #endif
+    
+    // Flicker diagnosis logs
+    #if SCV_LOG_FLICKER
+        #define SCVFlickerLog(fmt, ...) NSLog(@"[SCVFlicker] " fmt, ##__VA_ARGS__)
+    #else
+        #define SCVFlickerLog(fmt, ...)
+    #endif
+    
+    // Render tracking logs
+    #if SCV_LOG_RENDER
+        #define SCVRenderLog(fmt, ...) NSLog(@"[SCVRender] " fmt, ##__VA_ARGS__)
+    #else
+        #define SCVRenderLog(fmt, ...)
+    #endif
+    
+    // Frame update logs
+    #if SCV_LOG_FRAME
+        #define SCVFrameLog(fmt, ...) NSLog(@"[SCVFrame] " fmt, ##__VA_ARGS__)
+    #else
+        #define SCVFrameLog(fmt, ...)
+    #endif
+    
+    // State change logs
+    #if SCV_LOG_STATE
+        #define SCVStateLog(fmt, ...) NSLog(@"[SCVState] " fmt, ##__VA_ARGS__)
+    #else
+        #define SCVStateLog(fmt, ...)
+    #endif
+    
+    // Performance marker logs
+    #if SCV_LOG_PERF
+        #define SCVPerfLog(fmt, ...) NSLog(@"[SCVPerf] " fmt, ##__VA_ARGS__)
+    #else
+        #define SCVPerfLog(fmt, ...)
+    #endif
 #else
     // Release builds - all logs disabled
     #define SCVLog(fmt, ...)
@@ -56,5 +98,10 @@
     #define SCVShadowLog(fmt, ...)
     #define SCVReusePoolLog(fmt, ...)
     #define SCVMemoryLog(fmt, ...)
+    #define SCVFlickerLog(fmt, ...)
+    #define SCVRenderLog(fmt, ...)
+    #define SCVFrameLog(fmt, ...)
+    #define SCVStateLog(fmt, ...)
+    #define SCVPerfLog(fmt, ...)
 #endif
 

@@ -38,6 +38,13 @@
 @property (nonatomic, assign) CFTimeInterval lastRecomputeTime; // Prevent multiple recomputeLayout calls
 @property (nonatomic, strong) id<SmartCollectionViewLayoutProvider> layoutProvider; // Layout provider for current layout type
 
+#if SCV_LOG_FRAME || SCV_LOG_FLICKER
+// Instrumentation: Flicker diagnosis (only compiled if instrumentation enabled)
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSMutableArray<NSNumber *> *> *frameUpdateTimestamps; // Track frame updates per index
+@property (nonatomic, assign) CGSize lastContentSize; // Track content size changes
+@property (nonatomic, strong) NSMutableArray<NSNumber *> *contentSizeChangeTimestamps; // Track content size change frequency
+#endif
+
 - (NSInteger)itemCount;
 - (CGSize)sizeForItemAtIndex:(NSInteger)index;
 - (UIView *)viewForItemAtIndex:(NSInteger)index;
@@ -63,6 +70,13 @@
     _cumulativeOffsets = [NSMutableArray array];
     _childViewRegistry = [NSMutableDictionary dictionary];
     _renderedIndices = [NSMutableSet set];
+    
+#if SCV_LOG_FRAME || SCV_LOG_FLICKER
+    // Instrumentation: Initialize flicker diagnosis tracking (only if enabled)
+    _frameUpdateTimestamps = [NSMutableDictionary dictionary];
+    _lastContentSize = CGSizeZero;
+    _contentSizeChangeTimestamps = [NSMutableArray array];
+#endif
     __weak typeof(self) weakSelf = self;
     _visibilityTracker = [[SmartCollectionViewVisibilityTracker alloc] initWithSizeProvider:^CGSize(NSInteger index) {
         return [weakSelf sizeForItemAtIndex:index];
@@ -253,6 +267,25 @@
     if (index >= 0) {
         NSNumber *indexKey = @(index);
         NSNumber *reactTag = item.reactTag;
+        
+        // FIX: Check if there's already a different view registered for this index
+        // If so, remove the old view from the hierarchy to prevent duplicates
+        UIView *existingItem = _virtualItems[indexKey];
+        if (existingItem && existingItem != item) {
+            SCVLog(@"⚠️  Different view already registered for index %ld - removing old view (tag: %@)", 
+                   (long)index, existingItem.reactTag);
+            // Remove old item from view hierarchy
+            if (existingItem.superview == _containerView) {
+                [existingItem removeFromSuperview];
+                [_mountedIndices removeObject:indexKey];
+            }
+            // Remove old item from registries
+            NSNumber *oldReactTag = existingItem.reactTag;
+            if (oldReactTag != nil) {
+                [_childViewRegistry removeObjectForKey:oldReactTag];
+            }
+        }
+        
         if (reactTag != nil) {
             _childViewRegistry[reactTag] = item;
         }
@@ -348,6 +381,9 @@
     }
     
     [self addVirtualItem:view atIndex:index];
+    
+    // Track that this item is mounted (for batch tracking)
+    [self.scheduler markItemMounted:index];
     
     // Explicitly trigger next batch if there are pending items
     // No throttling needed - React Native's async reconciliation handles timing
@@ -590,15 +626,33 @@
                                             isHorizontal:_horizontal];
     
     // Calculate content size using layout provider
-    _contentSize = [_layoutProvider contentSizeFromCumulativeOffsets:_cumulativeOffsets
-                                                                height:maxHeight
-                                                            itemCount:itemCount
-                                                         estimatedSize:_estimatedItemSize
-                                                         isHorizontal:_horizontal];
+    CGSize newContentSize = [_layoutProvider contentSizeFromCumulativeOffsets:_cumulativeOffsets
+                                                                        height:maxHeight
+                                                                    itemCount:itemCount
+                                                                 estimatedSize:_estimatedItemSize
+                                                                 isHorizontal:_horizontal];
     
-    // Update scroll view content size
-    _scrollView.contentSize = _contentSize;
-    _containerView.frame = CGRectMake(0, 0, _contentSize.width, _contentSize.height);
+    // Step 5: Content size thresholding - only update if delta > 1px
+    const CGFloat kContentSizeTolerance = 1.0;
+    CGSize currentContentSize = _scrollView.contentSize;
+    BOOL contentSizeChanged = (fabs(newContentSize.width - currentContentSize.width) > kContentSizeTolerance ||
+                              fabs(newContentSize.height - currentContentSize.height) > kContentSizeTolerance);
+    
+    if (contentSizeChanged || CGSizeEqualToSize(currentContentSize, CGSizeZero)) {
+        _contentSize = newContentSize;
+        _scrollView.contentSize = _contentSize;
+        _containerView.frame = CGRectMake(0, 0, _contentSize.width, _contentSize.height);
+        SCVLog(@"Updated scrollView.contentSize %@ (was %@)", NSStringFromCGSize(_contentSize), NSStringFromCGSize(currentContentSize));
+    } else {
+        // Content size didn't change significantly - keep existing
+        _contentSize = currentContentSize;
+        SCVLog(@"Skipped content size update (delta < %.1fpx): %@", kContentSizeTolerance, NSStringFromCGSize(newContentSize));
+    }
+    
+#if SCV_LOG_FLICKER
+    // Instrumentation: Track content size changes (only if enabled)
+    [self trackContentSizeChange];
+#endif
     
     // Update SmartCollectionView height to match max height
     CGFloat previousHeight = self.frame.size.height;
@@ -609,7 +663,7 @@
         SCVLog(@"Updated SCV frame height: %.2f -> %.2f", previousHeight, maxHeight);
     }
     
-    SCVLog(@"Updated scrollView.contentSize %@", NSStringFromCGSize(_contentSize));
+    // Log already handled above with thresholding
     SCVLog(@"Updated SCV frame %@", NSStringFromCGRect(self.frame));
 
     _lastComputedRange = bufferRange;
@@ -916,6 +970,16 @@
 
     SCVLog(@"🔵 mountItemAtIndex: %ld - frame: %@, item tag: %@", (long)index, NSStringFromCGRect(frame), item.reactTag);
 
+    // CRITICAL: Update the item's index if it's a SmartCollectionItem
+    // This ensures recycled views have the correct index for layout callbacks and any index-dependent logic
+    if ([item isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *collectionItem = (SmartCollectionItem *)item;
+        if (collectionItem.index != index) {
+            SCVLog(@"🔄 Updating SmartCollectionItem index: %ld -> %ld", (long)collectionItem.index, (long)index);
+            collectionItem.index = index;
+        }
+    }
+
     // SmartCollectionItem should be positioned directly in containerView (no wrapper needed)
     // Activation state is handled by JS (children rendered only when activationState='active')
     
@@ -951,7 +1015,16 @@
                                  fabs(currentFrame.size.height - frame.size.height) > kFrameUpdateTolerance);
         
         if (frameNeedsUpdate) {
+            // Step 5: Wrap frame updates in CATransaction to disable implicit animations
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
             item.frame = frame;
+            [CATransaction commit];
+            
+#if SCV_LOG_FRAME
+            // Instrumentation: Track frame updates (only if enabled)
+            [self trackFrameUpdateForIndex:index frame:frame];
+#endif
             
             // Sync frame to shadow view to prevent Yoga layout conflict
             // This ensures Yoga's calculated layout matches our native frame
@@ -1026,6 +1099,41 @@
         }
         [_mountedIndices removeObject:@(index)];
     }
+}
+
+#pragma mark - Layout Completion Callback
+
+- (void)itemDidCompleteLayoutAtIndex:(NSInteger)index size:(CGSize)actualSize
+{
+    SmartCollectionViewLayoutSpec *spec = [self.layoutCache specForIndex:index];
+    if (!spec) {
+        SCVLog(@"⚠️  itemDidCompleteLayoutAtIndex: No layout spec for index %ld", (long)index);
+        return;
+    }
+    
+    CGSize specSize = spec.frame.size;
+    CGFloat tolerance = 1.0;
+    BOOL significantChange = (fabs(actualSize.width - specSize.width) > tolerance ||
+                              fabs(actualSize.height - specSize.height) > tolerance);
+    
+    if (significantChange) {
+        // Update layout spec with actual size
+        spec.frame = CGRectMake(spec.frame.origin.x,
+                               spec.frame.origin.y,
+                               actualSize.width,
+                               actualSize.height);
+        [self.layoutCache setSpec:spec forIndex:index];
+        
+        SCVLog(@"📏 Item %ld size changed: spec=%@, actual=%@", 
+               (long)index, NSStringFromCGSize(specSize), NSStringFromCGSize(actualSize));
+        
+        // Incremental layout update (no range recompute yet)
+        // This will be implemented in Step 2
+        // [self.scheduler updateLayoutIncrementallyFromIndex:index];
+    }
+    
+    // Mark item as laid out in scheduler
+    [self.scheduler markItemLayoutComplete:index];
 }
 
 #pragma mark - Phase 1: Activation State Cleanup
@@ -1200,19 +1308,54 @@
                                  content:scrollView.contentSize
                                  visible:scrollView.bounds.size];
 
-    [self.scheduler requestItemsIfNeeded];
+    // CRITICAL: Don't trigger layout/state updates during overscroll (rubberband effect)
+    // Overscroll happens when offset is negative or beyond content size
+    // These updates can reset the scroll position and break the rubberband effect
+    // This works for all layouts: horizontal (left/right edges) and vertical (top/bottom edges)
+    // 
+    // IMPORTANT: Use a small tolerance (2px) to allow updates when at the exact end
+    // This ensures we can still load more items when scrolling to the end, while preventing
+    // updates during actual rubberband overscroll
+    BOOL isOverscrolling = NO;
+    const CGFloat overscrollTolerance = 2.0; // pixels
     
-    // PERFORMANCE: Debounce updateVisibleItems - cancel previous timer, schedule new one
-    // This prevents flickering from multiple updates when scrolling stops
-    [self.updateVisibleItemsTimer invalidate];
-    self.updateVisibleItemsTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 // 50ms debounce
-                                                                    target:self
-                                                                  selector:@selector(updateVisibleItems)
-                                                                  userInfo:nil
-                                                                   repeats:NO];
+    if (self.horizontal) {
+        // Horizontal layout: check left edge (x < 0) and right edge (x > maxOffset + tolerance)
+        CGFloat maxOffsetX = MAX(0, scrollView.contentSize.width - scrollView.bounds.size.width);
+        isOverscrolling = (scrollView.contentOffset.x < 0) || 
+                          (scrollView.contentOffset.x > maxOffsetX + overscrollTolerance);
+    } else {
+        // Vertical layout: check top edge (y < 0) and bottom edge (y > maxOffset + tolerance)
+        CGFloat maxOffsetY = MAX(0, scrollView.contentSize.height - scrollView.bounds.size.height);
+        isOverscrolling = (scrollView.contentOffset.y < 0) || 
+                          (scrollView.contentOffset.y > maxOffsetY + overscrollTolerance);
+    }
+    
+    // Only trigger layout/state updates when NOT overscrolling
+    if (!isOverscrolling) {
+        // Step 4: Smart merge - if there's a batch in progress, handle scroll during batch
+        if (self.scheduler.pendingBatchIndices.count > 0) {
+            [self.scheduler handleScrollDuringBatch];
+        } else {
+            [self.scheduler requestItemsIfNeeded];
+        }
+        
+        // PERFORMANCE: Debounce updateVisibleItems - cancel previous timer, schedule new one
+        // This prevents flickering from multiple updates when scrolling stops
+        [self.updateVisibleItemsTimer invalidate];
+        self.updateVisibleItemsTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 // 50ms debounce
+                                                                        target:self
+                                                                      selector:@selector(updateVisibleItems)
+                                                                      userInfo:nil
+                                                                       repeats:NO];
 
-    NSRange visibleRange = [self.scheduler visibleRange];
-    [self.eventBus emitVisibleRange:visibleRange];
+        NSRange visibleRange = [self.scheduler visibleRange];
+        [self.eventBus emitVisibleRange:visibleRange];
+    } else {
+        // During overscroll, cancel any pending updates to prevent scroll position reset
+        [self.updateVisibleItemsTimer invalidate];
+        self.updateVisibleItemsTimer = nil;
+    }
 }
 
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView
@@ -1261,13 +1404,28 @@
         height = self.bounds.size.height;
     }
     
-    _contentSize = [_layoutProvider contentSizeFromCumulativeOffsets:_cumulativeOffsets
-                                                                height:height
-                                                            itemCount:count
-                                                         estimatedSize:_estimatedItemSize
-                                                         isHorizontal:_horizontal];
+    CGSize newContentSize = [_layoutProvider contentSizeFromCumulativeOffsets:_cumulativeOffsets
+                                                                        height:height
+                                                                    itemCount:count
+                                                                 estimatedSize:_estimatedItemSize
+                                                                 isHorizontal:_horizontal];
     
-    SCVLog(@"Updated content size %@", NSStringFromCGSize(_contentSize));
+    // Step 5: Content size thresholding - only update if delta > 1px
+    const CGFloat kContentSizeTolerance = 1.0;
+    CGSize currentContentSize = _scrollView.contentSize;
+    BOOL contentSizeChanged = (fabs(newContentSize.width - currentContentSize.width) > kContentSizeTolerance ||
+                              fabs(newContentSize.height - currentContentSize.height) > kContentSizeTolerance);
+    
+    if (contentSizeChanged || CGSizeEqualToSize(currentContentSize, CGSizeZero)) {
+        _contentSize = newContentSize;
+        _scrollView.contentSize = _contentSize;
+        _containerView.frame = CGRectMake(0, 0, _contentSize.width, _contentSize.height);
+        SCVLog(@"Updated content size %@ (was %@)", NSStringFromCGSize(_contentSize), NSStringFromCGSize(currentContentSize));
+    } else {
+        // Content size didn't change significantly - keep existing
+        _contentSize = currentContentSize;
+        SCVLog(@"Skipped content size update (delta < %.1fpx): %@", kContentSizeTolerance, NSStringFromCGSize(newContentSize));
+    }
 }
 
 - (CGFloat)getCumulativeOffsetAtIndex:(NSInteger)index
@@ -1395,7 +1553,16 @@
                     
                     if (frameChanged && !CGRectEqualToRect(frame, CGRectZero)) {
                         SCVLog(@"Updating mounted SmartCollectionItem for index %ld: %@ -> %@", (long)i, NSStringFromCGRect(item.frame), NSStringFromCGRect(frame));
+                        // Step 5: Wrap frame updates in CATransaction to disable implicit animations
+                        [CATransaction begin];
+                        [CATransaction setDisableActions:YES];
                         item.frame = frame;
+                        [CATransaction commit];
+                        
+#if SCV_LOG_FRAME
+                        // Instrumentation: Track frame updates (only if enabled)
+                        [self trackFrameUpdateForIndex:i frame:frame];
+#endif
                         
                         // Sync frame to shadow view to prevent Yoga layout conflict
                         [self syncItemFrameToShadowView:item frame:frame];
@@ -1758,6 +1925,74 @@
         }];
     });
 }
+
+#if SCV_LOG_FRAME || SCV_LOG_FLICKER
+#pragma mark - Instrumentation: Flicker Diagnosis
+
+- (void)trackFrameUpdateForIndex:(NSInteger)index frame:(CGRect)frame
+{
+    if (!SCV_LOG_FRAME) return;
+    
+    NSNumber *indexKey = @(index);
+    NSMutableArray<NSNumber *> *timestamps = _frameUpdateTimestamps[indexKey];
+    if (!timestamps) {
+        timestamps = [NSMutableArray array];
+        _frameUpdateTimestamps[indexKey] = timestamps;
+    }
+    
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    [timestamps addObject:@(now)];
+    
+    // Check for rapid frame updates (>10 in 1 second)
+    if (timestamps.count > 10) {
+        NSTimeInterval first = [timestamps[0] doubleValue];
+        NSTimeInterval last = [timestamps.lastObject doubleValue];
+        if (last - first < 1.0) {
+            SCVFrameLog(@"Index %ld: %lu frame updates in %.2fs", (long)index, (unsigned long)timestamps.count, last - first);
+        }
+        [timestamps removeObjectAtIndex:0];
+    }
+    
+    // Check for zero/negative frames
+    if (frame.size.width <= 0 || frame.size.height <= 0 || frame.origin.x < 0 || frame.origin.y < 0) {
+        SCVFlickerLog(@"Index %ld: Invalid frame %@", (long)index, NSStringFromCGRect(frame));
+    }
+}
+
+- (void)trackContentSizeChange
+{
+    if (!SCV_LOG_FLICKER) return;
+    
+    if (!CGSizeEqualToSize(_lastContentSize, _contentSize)) {
+        CGFloat widthDiff = fabs(_contentSize.width - _lastContentSize.width);
+        CGFloat heightDiff = fabs(_contentSize.height - _lastContentSize.height);
+        
+        if (widthDiff > 1.0 || heightDiff > 1.0) {
+            NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+            [_contentSizeChangeTimestamps addObject:@(now)];
+            
+            // Keep only last 10 changes
+            if (_contentSizeChangeTimestamps.count > 10) {
+                [_contentSizeChangeTimestamps removeObjectAtIndex:0];
+            }
+            
+            // Check frequency
+            if (_contentSizeChangeTimestamps.count >= 5) {
+                NSTimeInterval first = [_contentSizeChangeTimestamps[0] doubleValue];
+                NSTimeInterval last = [_contentSizeChangeTimestamps.lastObject doubleValue];
+                NSTimeInterval duration = last - first;
+                if (duration < 1.0) {
+                    SCVFlickerLog(@"ContentSize changed %lu times in %.2fs (width: %.1f→%.1f, height: %.1f→%.1f)",
+                           (unsigned long)_contentSizeChangeTimestamps.count, duration,
+                           _lastContentSize.width, _contentSize.width,
+                           _lastContentSize.height, _contentSize.height);
+                }
+            }
+        }
+        _lastContentSize = _contentSize;
+    }
+}
+#endif // SCV_LOG_FRAME || SCV_LOG_FLICKER
 
 - (void)dealloc
 {

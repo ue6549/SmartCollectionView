@@ -2,6 +2,7 @@
 #import <React/RCTLog.h>
 #import <React/UIView+React.h>
 #import "SmartCollectionViewLogging.h"
+#import "SmartCollectionView.h"
 
 @implementation SmartCollectionItem
 
@@ -41,6 +42,40 @@
         _index = index;
         SCVMemoryLog(@"🟡 SmartCollectionItem index set: %ld -> %ld, activationState=%@, reactTag=%@", 
                      (long)oldIndex, (long)index, _activationState ?: @"nil", self.reactTag);
+        
+        // Reset layout completion tracking when index changes
+        self.hasNotifiedLayoutComplete = NO;
+        self.lastNotifiedSize = CGSizeZero;
+    }
+}
+
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    
+    // Measure RN child content
+    UIView *contentView = nil;
+    for (UIView *subview in self.subviews) {
+        if (subview.reactTag) {
+            contentView = subview;
+            break;
+        }
+    }
+    
+    CGSize contentSize = contentView ? contentView.bounds.size : self.bounds.size;
+    
+    // Only notify if first layout or size changed
+    BOOL first = !self.hasNotifiedLayoutComplete;
+    BOOL changed = !CGSizeEqualToSize(contentSize, self.lastNotifiedSize);
+    
+    if (first || changed) {
+        self.hasNotifiedLayoutComplete = YES;
+        self.lastNotifiedSize = contentSize;
+        
+        // Notify parent that layout is complete
+        if ([self.superview respondsToSelector:@selector(itemDidCompleteLayoutAtIndex:size:)]) {
+            [(SmartCollectionView *)self.superview itemDidCompleteLayoutAtIndex:self.index size:contentSize];
+        }
     }
 }
 

@@ -46,6 +46,16 @@ NS_ASSUME_NONNULL_BEGIN
 // Optional: allow owner to inform scheduler that certain indices were requested (to dedupe)
 - (void)noteItemsRequested:(NSArray<NSNumber *> *)indices;
 
+// Batch lifecycle tracking
+@property (nonatomic, strong, readonly) NSMutableSet<NSNumber *> *pendingBatchIndices; // Read-only access for checking if batch is in progress
+- (void)markItemLayoutComplete:(NSInteger)index;
+- (void)markItemMounted:(NSInteger)index; // Called when item is mounted in view hierarchy
+- (BOOL)isItemPending:(NSInteger)index; // Check if item is in pending batch
+
+// Step 4: Pipelined batch requests
+- (void)requestNextBatchIfNeeded; // Request next batch after current batch completes
+- (void)handleScrollDuringBatch; // Smart merge when scroll happens during batch
+
 @end
 
 NS_ASSUME_NONNULL_END

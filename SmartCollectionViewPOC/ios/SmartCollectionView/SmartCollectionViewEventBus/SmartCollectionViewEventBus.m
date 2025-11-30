@@ -105,25 +105,27 @@ static const NSTimeInterval kDefaultRangeThrottleMs = 120.0;    // coarse update
 }
 
 - (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
-           activationMap:(NSDictionary<NSNumber *, NSString *> *)activationMap
-              bufferRange:(NSRange)bufferRange
+        activationMapDelta:(NSDictionary<NSNumber *, NSString *> *)activationMapDelta
+               bufferRange:(NSRange)bufferRange
+             overscanRange:(NSRange)overscanRange
+                   batchId:(NSInteger)batchId
 {
     if (!self.owner.onUpdateIndices) {
         return;
     }
 
-    // Convert activationMap from NSNumber keys to numeric keys for JS
-    // JS expects numeric keys, not strings
-    NSMutableDictionary *jsActivationMap = [NSMutableDictionary dictionary];
-    [activationMap enumerateKeysAndObjectsUsingBlock:^(NSNumber *key, NSString *value, BOOL *stop) {
-        // Use numeric key directly (NSNumber will be converted to number in JS)
-        jsActivationMap[key] = value;
+    // Convert activationMapDelta from NSNumber keys to numeric keys for JS
+    NSMutableDictionary *jsActivationMapDelta = [NSMutableDictionary dictionary];
+    [activationMapDelta enumerateKeysAndObjectsUsingBlock:^(NSNumber *key, NSString *value, BOOL *stop) {
+        jsActivationMapDelta[key] = value;
     }];
 
     self.owner.onUpdateIndices(@{
         @"requestedIndices": requestedIndices ?: @[],
-        @"activationMap": jsActivationMap,
-        @"bufferRange": @[@(bufferRange.location), @(NSMaxRange(bufferRange) - 1)] // [start, end] inclusive
+        @"activationMapDelta": jsActivationMapDelta,
+        @"bufferRange": @[@(bufferRange.location), @(NSMaxRange(bufferRange) - 1)], // [start, end] inclusive
+        @"overscanRange": @[@(overscanRange.location), @(NSMaxRange(overscanRange) - 1)], // [start, end] inclusive
+        @"batchId": @(batchId)
     });
 }
 

@@ -19,7 +19,14 @@
 @property (nonatomic, strong) NSSet<NSNumber *> *renderedIndices;
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *pendingRequestedIndices;
 @property (nonatomic, assign) NSRange previousBufferRange; // Track buffer range changes for cleanup
+@property (nonatomic, assign) NSRange previousOverscanRange; // Step 6: Track overscan range for demote logic
 @property (nonatomic, strong) NSDictionary<NSNumber *, NSString *> *lastEmittedActivationMap; // Track last emitted activation map for change detection
+@property (nonatomic, assign) NSInteger batchId; // Monotonic batch ID for ordering
+
+// Batch lifecycle tracking
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *pendingBatchIndices; // Requested from JS, not yet laid out
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *mountedBatchIndices; // Wrapper attached and child mounted
+@property (nonatomic, strong) NSMutableSet<NSNumber *> *laidOutBatchIndices; // layoutSubviews fired and size validated
 
 @end
 
@@ -63,7 +70,14 @@
         _viewportSize = CGSizeZero;
         _totalItemCount = 0;
         _previousBufferRange = NSMakeRange(0, 0); // Initialize to empty range
+        _previousOverscanRange = NSMakeRange(0, 0); // Step 6: Initialize to empty range
         _lastEmittedActivationMap = nil; // Initialize to nil
+        _batchId = 0; // Initialize batch ID counter
+        
+        // Initialize batch tracking sets
+        _pendingBatchIndices = [NSMutableSet set];
+        _mountedBatchIndices = [NSMutableSet set];
+        _laidOutBatchIndices = [NSMutableSet set];
     }
     return self;
 }
@@ -113,6 +127,15 @@
     CGFloat startOffset = horizontal ? self.scrollOffset.x : self.scrollOffset.y;
     CGFloat endOffset = startOffset + viewportLength;
 
+    // Guard against overscroll (negative offsets)
+    // During overscroll at the start edge, return a safe range to prevent layout issues
+    // Note: Overscroll at the end edge is handled by the caller (scrollViewDidScroll)
+    if (startOffset < 0) {
+        // Overscrolling at the start edge - return first few items
+        NSInteger length = MIN(self.initialNumToRender, itemCount);
+        return NSMakeRange(0, length);
+    }
+    
     NSInteger startIndex = 0;
     NSInteger endIndex = itemCount;
 
@@ -361,11 +384,14 @@
     NSMutableArray<NSNumber *> *needed = [NSMutableArray array];
     NSInteger bufferUpperBound = MIN(self.totalItemCount, NSMaxRange(bufferRange));
     
+    // Simple activation logic: active if in overscan range, placeholder otherwise
     for (NSInteger i = bufferRange.location; i < bufferUpperBound; i++) {
         NSNumber *num = @(i);
         
-        // Determine activation state based on whether index is in overscan
-        if (NSLocationInRange(i, overscanRange)) {
+        // Determine activation state: active if in overscan range
+        BOOL shouldBeActive = NSLocationInRange(i, overscanRange);
+        
+        if (shouldBeActive) {
             activationMap[num] = @"active";
         } else {
             activationMap[num] = @"placeholder";
@@ -373,7 +399,8 @@
         
         // Check if this index needs to be requested (not yet rendered)
         BOOL notRendered = ![self.renderedIndices containsObject:num] && ![self.owner hasRenderedItemAtIndex:i];
-        BOOL notPending = ![self.pendingRequestedIndices containsObject:num];
+        // Check both pending sets (old system uses pendingRequestedIndices, new uses pendingBatchIndices)
+        BOOL notPending = ![self.pendingRequestedIndices containsObject:num] && ![self.pendingBatchIndices containsObject:num];
         if (notRendered && notPending) {
             [needed addObject:num];
         }
@@ -381,7 +408,10 @@
 
     // Batch limit for requested indices
     if (self.maxToRenderPerBatch > 0 && needed.count > self.maxToRenderPerBatch) {
+        NSInteger originalCount = needed.count;
         needed = [[needed subarrayWithRange:NSMakeRange(0, self.maxToRenderPerBatch)] mutableCopy];
+        SCVMemoryLog(@"requestItemsIfNeeded: Batch limit applied - requested %ld of %ld needed indices (remaining will be requested in next batch)", 
+                     (long)needed.count, (long)originalCount);
     }
     
     SCVMemoryLog(@"requestItemsIfNeeded: activationMap.count=%lu, needed.count=%lu (after batching), renderedIndices.count=%lu", 
@@ -390,36 +420,73 @@
     
     // IMPORTANT: activationMap should include ALL indices in buffer range, not just requested ones
     // This ensures JS knows the activation state of all items in the buffer window
+    
+    // Instrumentation: Check if activationMap includes all overscan indices
+    if (SCV_LOG_FLICKER) {
+        NSMutableSet<NSNumber *> *missingOverscan = [NSMutableSet set];
+        for (NSInteger i = overscanRange.location; i < NSMaxRange(overscanRange); i++) {
+            NSNumber *num = @(i);
+            if (!activationMap[num]) {
+                [missingOverscan addObject:num];
+            }
+        }
+        if (missingOverscan.count > 0) {
+            SCVFlickerLog(@"Batch omits %lu overscan indices: %@", (unsigned long)missingOverscan.count, missingOverscan);
+        }
+    }
 
     // Emit onUpdateIndices (new primary event)
     // Always emit if we have a buffer range, even if no new indices are needed
     // This ensures JS gets the full activation map for the current buffer window
     if (bufferRange.length > 0) {
-        // MEMORY LEAK FIX: Clean up items that left the buffer range
-        // This ensures SmartCollectionItem views are properly unmounted
+        // Step 6: Clear Pruning Semantics - Separate demote vs remove logic
+        // Demote: items that exit overscan but stay in buffer (activation='placeholder', wrapper stays, layout cache preserved)
+        // Remove: items that exit buffer completely (unmount wrapper, clear layout cache)
         if (_previousBufferRange.length > 0) {
-            // Find indices that left the buffer range
+            NSMutableArray<NSNumber *> *indicesToDemote = [NSMutableArray array];
+            NSMutableArray<NSNumber *> *indicesToRemove = [NSMutableArray array];
+            
             NSInteger prevStart = _previousBufferRange.location;
             NSInteger prevEnd = NSMaxRange(_previousBufferRange);
             NSInteger currStart = bufferRange.location;
             NSInteger currEnd = NSMaxRange(bufferRange);
+            NSInteger prevOverscanStart = _previousOverscanRange.location;
+            NSInteger prevOverscanEnd = NSMaxRange(_previousOverscanRange);
             
-            NSMutableArray<NSNumber *> *indicesToRemove = [NSMutableArray array];
-            
-            // Check indices before current range
-            for (NSInteger i = prevStart; i < MIN(prevEnd, currStart); i++) {
-                if (i >= 0 && i < self.totalItemCount) {
-                    [indicesToRemove addObject:@(i)];
+            // Check all indices that were in the previous buffer range
+            for (NSInteger i = prevStart; i < prevEnd; i++) {
+                if (i < 0 || i >= self.totalItemCount) {
+                    continue;
+                }
+                
+                BOOL wasInPreviousBuffer = (i >= prevStart && i < prevEnd);
+                BOOL isInCurrentBuffer = (i >= currStart && i < currEnd);
+                BOOL wasInPreviousOverscan = (i >= prevOverscanStart && i < prevOverscanEnd);
+                BOOL isInCurrentOverscan = NSLocationInRange(i, overscanRange);
+                
+                if (wasInPreviousBuffer) {
+                    if (!isInCurrentBuffer) {
+                        // Exited buffer completely → remove (unmount wrapper, clear cache)
+                        [indicesToRemove addObject:@(i)];
+                    } else if (wasInPreviousOverscan && !isInCurrentOverscan) {
+                        // Exited overscan but still in buffer → demote (preserve layout cache, wrapper stays)
+                        // Note: Activation state change ('active' → 'placeholder') is handled by JS via activationMapDelta
+                        // This native call ensures layout metadata is preserved for content size calculation
+                        [indicesToDemote addObject:@(i)];
+                    }
                 }
             }
             
-            // Check indices after current range
-            for (NSInteger i = MAX(prevStart, currEnd); i < prevEnd; i++) {
-                if (i >= 0 && i < self.totalItemCount) {
-                    [indicesToRemove addObject:@(i)];
+            // Demote items that exited overscan but stay in buffer
+            if (indicesToDemote.count > 0) {
+                SCVMemoryLog(@"requestItemsIfNeeded: Demoting %lu items (exited overscan, still in buffer): %@", 
+                             (unsigned long)indicesToDemote.count, indicesToDemote);
+                for (NSNumber *idx in indicesToDemote) {
+                    [self.owner demoteItemAtIndex:[idx integerValue]];
                 }
             }
             
+            // Remove items that exited buffer completely
             if (indicesToRemove.count > 0) {
                 SCVMemoryLog(@"requestItemsIfNeeded: Removing %lu items that left buffer: %@", 
                              (unsigned long)indicesToRemove.count, indicesToRemove);
@@ -429,48 +496,66 @@
             }
         }
         
-        // Change detection: Only emit if bufferRange or activationMap changed
-        BOOL bufferRangeChanged = !NSEqualRanges(bufferRange, _previousBufferRange);
-        BOOL activationMapChanged = NO;
+        // Phase 1: Emission Gating - Only emit when overscanRange changes or new indices needed
+        // This prevents emissions when only shadow buffer (bufferRange) changes, reducing flicker
+        BOOL overscanRangeChanged = !NSEqualRanges(overscanRange, _previousOverscanRange);
         
-        if (!bufferRangeChanged && _lastEmittedActivationMap) {
-            // Compare activation maps
-            if (activationMap.count != _lastEmittedActivationMap.count) {
-                activationMapChanged = YES;
-            } else {
-                // Check if any values changed
-                for (NSNumber *key in activationMap) {
-                    NSString *newValue = activationMap[key];
-                    NSString *oldValue = _lastEmittedActivationMap[key];
-                    if (![newValue isEqualToString:oldValue]) {
-                        activationMapChanged = YES;
-                        break;
-                    }
-                }
-            }
-        } else if (!_lastEmittedActivationMap) {
-            // First emission
-            activationMapChanged = YES;
-        }
-        
-        // Only emit if something changed or we have new indices to request
-        BOOL shouldEmit = bufferRangeChanged || activationMapChanged || needed.count > 0;
+        // Only emit if overscanRange changed (which affects activation states) or new indices are needed
+        // Note: activationMap changes are redundant if we gate on overscanRange, since activation
+        // states are determined by overscanRange membership
+        BOOL shouldEmit = overscanRangeChanged || needed.count > 0;
         
         if (shouldEmit) {
-            // Update previous buffer range and activation map for next comparison
-            _previousBufferRange = bufferRange;
-            _lastEmittedActivationMap = [activationMap copy];
+            // Calculate activationMapDelta (only changed indices)
+            NSMutableDictionary<NSNumber *, NSString *> *activationMapDelta = [NSMutableDictionary dictionary];
             
-            SCVMemoryLog(@"requestItemsIfNeeded: Emitting onUpdateIndices - bufferRange=%@, activationMap.count=%lu, needed.count=%lu (changed: bufferRange=%@, activationMap=%@)", 
-                         NSStringFromRange(bufferRange), (unsigned long)activationMap.count, (unsigned long)needed.count,
-                         bufferRangeChanged ? @"YES" : @"NO", activationMapChanged ? @"YES" : @"NO");
+            if (_lastEmittedActivationMap) {
+                // Find indices that changed
+                NSMutableSet<NSNumber *> *allIndices = [NSMutableSet set];
+                [allIndices addObjectsFromArray:activationMap.allKeys];
+                [allIndices addObjectsFromArray:_lastEmittedActivationMap.allKeys];
+                
+                for (NSNumber *idx in allIndices) {
+                    NSString *newValue = activationMap[idx];
+                    NSString *oldValue = _lastEmittedActivationMap[idx];
+                    
+                    // Include if value changed or is new (oldValue is nil for new indices)
+                    if (oldValue == nil || ![newValue isEqualToString:oldValue]) {
+                        activationMapDelta[idx] = newValue;
+                    }
+                }
+            } else {
+                // First emission - all indices are "new"
+                [activationMapDelta addEntriesFromDictionary:activationMap];
+            }
             
+            // Increment batch ID (monotonic)
+            _batchId++;
+            
+            // Track pending batch indices (items requested from JS)
+            for (NSNumber *idx in needed) {
+                [self.pendingBatchIndices addObject:idx];
+            }
+            
+            SCVMemoryLog(@"requestItemsIfNeeded: Emitting delta-based onUpdateIndices - bufferRange=%@, overscanRange=%@ (changed: %@), delta.count=%lu, needed.count=%lu, batchId=%ld", 
+                         NSStringFromRange(bufferRange), NSStringFromRange(overscanRange),
+                         overscanRangeChanged ? @"YES" : @"NO",
+                         (unsigned long)activationMapDelta.count, (unsigned long)needed.count, (long)_batchId);
+            
+            // Emit delta-based event (Step 3)
             [self.eventBus emitUpdateIndices:needed 
-                               activationMap:activationMap 
-                                  bufferRange:bufferRange];
+                          activationMapDelta:activationMapDelta 
+                                 bufferRange:bufferRange 
+                               overscanRange:overscanRange 
+                                     batchId:_batchId];
+            
+            // Step 6: Update previous ranges and activation map for next comparison
+            _previousBufferRange = bufferRange;
+            _previousOverscanRange = overscanRange;
+            _lastEmittedActivationMap = [activationMap copy];
         } else {
-            SCVMemoryLog(@"requestItemsIfNeeded: Skipping emit - no changes (bufferRange=%@, activationMap unchanged, needed.count=0)", 
-                         NSStringFromRange(bufferRange));
+            SCVMemoryLog(@"requestItemsIfNeeded: Skipping emit - overscanRange unchanged (bufferRange=%@, overscanRange=%@, needed.count=0)", 
+                         NSStringFromRange(bufferRange), NSStringFromRange(overscanRange));
         }
     } else if (_previousBufferRange.length > 0) {
         // Buffer range became empty - clean up all previous items
@@ -482,15 +567,7 @@
             }
         }
         _previousBufferRange = NSMakeRange(0, 0);
-    }
-    
-    // Also emit onRequestItems for backward compatibility
-    if (needed.count > 0) {
-        [self.eventBus emitRequestItems:needed];
-        // Mark as pending
-        for (NSNumber *n in needed) {
-            [self.pendingRequestedIndices addObject:n];
-        }
+        _previousOverscanRange = NSMakeRange(0, 0); // Step 6: Reset overscan range too
     }
 }
 
@@ -499,6 +576,159 @@
     for (NSNumber *n in indices) {
         [self.pendingRequestedIndices addObject:n];
     }
+}
+
+#pragma mark - Batch Lifecycle Tracking
+
+- (void)markItemLayoutComplete:(NSInteger)index
+{
+    NSNumber *indexNum = @(index);
+    
+    // Track that this item's layout is complete
+    [self.laidOutBatchIndices addObject:indexNum];
+    
+    SCVLog(@"✅ Item %ld layout complete (pending: %lu, laidOut: %lu)", 
+           (long)index, (unsigned long)self.pendingBatchIndices.count, 
+           (unsigned long)self.laidOutBatchIndices.count);
+    
+    // Check if current batch is complete
+    [self checkBatchCompletion];
+}
+
+- (void)checkBatchCompletion
+{
+    // Batch is complete when all pending items are laid out
+    // Check if all pendingBatchIndices are in laidOutBatchIndices
+    BOOL allLaidOut = YES;
+    for (NSNumber *index in self.pendingBatchIndices) {
+        if (![self.laidOutBatchIndices containsObject:index]) {
+            allLaidOut = NO;
+            break;
+        }
+    }
+    
+    if (allLaidOut && self.pendingBatchIndices.count > 0) {
+        SCVLog(@"🎯 Batch complete! Pending: %lu, LaidOut: %lu", 
+               (unsigned long)self.pendingBatchIndices.count, 
+               (unsigned long)self.laidOutBatchIndices.count);
+        
+        // Call batch completion handler
+        [self onBatchComplete];
+    }
+}
+
+- (void)onBatchComplete
+{
+    // 1. Update cumulative offsets with actual sizes from laid out items
+    // For now, trigger a layout recompute to update offsets with actual sizes
+    // TODO: Optimize to incremental updates in future step
+    [self.owner recomputeLayout];
+    
+    // 2. Recalculate ranges (using actual sizes for laid out items)
+    // This happens automatically when we call recomputeLayout above
+    
+    // 3. Clear completed batch
+    NSArray<NSNumber *> *completedIndices = [self.pendingBatchIndices allObjects];
+    [self.pendingBatchIndices removeAllObjects];
+    [self.mountedBatchIndices removeAllObjects];
+    [self.laidOutBatchIndices removeAllObjects];
+    
+    SCVLog(@"🧹 Batch cleared: %lu items completed", (unsigned long)completedIndices.count);
+    
+    // 4. Request next batch if needed (Step 4: Pipelining - don't wait)
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self requestNextBatchIfNeeded];
+    });
+}
+
+- (void)markItemMounted:(NSInteger)index
+{
+    NSNumber *indexNum = @(index);
+    
+    // Track that this item is mounted (for batch tracking)
+    if ([self.pendingBatchIndices containsObject:indexNum]) {
+        [self.mountedBatchIndices addObject:indexNum];
+        SCVLog(@"📌 Item %ld mounted (pending: %lu, mounted: %lu)", 
+               (long)index, (unsigned long)self.pendingBatchIndices.count,
+               (unsigned long)self.mountedBatchIndices.count);
+    }
+}
+
+- (BOOL)isItemPending:(NSInteger)index
+{
+    return [self.pendingBatchIndices containsObject:@(index)];
+}
+
+#pragma mark - Step 4: Pipelined Batch Requests
+
+- (void)requestNextBatchIfNeeded
+{
+    // Check if there are more indices in the bufferRange that need to be requested
+    NSRange bufferRange = [self rangeToRequest];
+    if (bufferRange.length == 0) {
+        return; // No buffer range, nothing to request
+    }
+    
+    // Find indices in bufferRange that are not yet rendered and not pending
+    NSMutableArray<NSNumber *> *needed = [NSMutableArray array];
+    NSInteger bufferUpperBound = MIN(self.totalItemCount, NSMaxRange(bufferRange));
+    
+    for (NSInteger i = bufferRange.location; i < bufferUpperBound; i++) {
+        NSNumber *num = @(i);
+        
+        // Check if this index needs to be requested (not yet rendered)
+        BOOL notRendered = ![self.renderedIndices containsObject:num] && ![self.owner hasRenderedItemAtIndex:i];
+        // Check both pending sets
+        BOOL notPending = ![self.pendingRequestedIndices containsObject:num] && ![self.pendingBatchIndices containsObject:num];
+        
+        if (notRendered && notPending) {
+            [needed addObject:num];
+        }
+    }
+    
+    // If there are needed indices, request them (this will apply batch limit if needed)
+    if (needed.count > 0) {
+        SCVMemoryLog(@"requestNextBatchIfNeeded: Found %lu additional indices to request in bufferRange %@", 
+                     (unsigned long)needed.count, NSStringFromRange(bufferRange));
+        // Call requestItemsIfNeeded which will handle batching and emission
+        [self requestItemsIfNeeded];
+    } else {
+        SCVMemoryLog(@"requestNextBatchIfNeeded: No additional indices needed in bufferRange %@", 
+                     NSStringFromRange(bufferRange));
+    }
+}
+
+- (void)handleScrollDuringBatch
+{
+    // Step 4: Smart merge when scroll happens during batch
+    // Recompute ranges based on new scroll position
+    NSRange newBufferRange = [self rangeToRequest];
+    NSRange newOverscanRange = [self rangeToMount];
+    
+    // Cancel pending indices that are now outside the new buffer range
+    NSMutableArray<NSNumber *> *indicesToCancel = [NSMutableArray array];
+    for (NSNumber *indexNum in self.pendingBatchIndices) {
+        NSInteger index = [indexNum integerValue];
+        if (!NSLocationInRange(index, newBufferRange)) {
+            [indicesToCancel addObject:indexNum];
+        }
+    }
+    
+    // Remove canceled indices from pending batch
+    for (NSNumber *indexNum in indicesToCancel) {
+        [self.pendingBatchIndices removeObject:indexNum];
+        [self.pendingRequestedIndices removeObject:indexNum];
+    }
+    
+    if (indicesToCancel.count > 0) {
+        SCVMemoryLog(@"handleScrollDuringBatch: Canceled %lu pending indices outside new bufferRange %@", 
+                     (unsigned long)indicesToCancel.count, NSStringFromRange(newBufferRange));
+    }
+    
+    // Keep indices that are still in the new buffer range (they're still needed)
+    // Request new indices that are in the new buffer range but not yet pending
+    // This is handled by requestItemsIfNeeded which will check pendingBatchIndices
+    [self requestItemsIfNeeded];
 }
 
 @end

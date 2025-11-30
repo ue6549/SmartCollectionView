@@ -21,8 +21,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)emitVisibleRange:(NSRange)range;
 - (void)emitRequestItems:(NSArray<NSNumber *> *)indices;
 - (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
-           activationMap:(NSDictionary<NSNumber *, NSString *> *)activationMap
-              bufferRange:(NSRange)bufferRange;
+        activationMapDelta:(NSDictionary<NSNumber *, NSString *> *)activationMapDelta
+               bufferRange:(NSRange)bufferRange
+             overscanRange:(NSRange)overscanRange
+                   batchId:(NSInteger)batchId;
 - (void)emitScrollBeginDrag;
 - (void)emitScrollEndDrag;
 - (void)emitMomentumScrollBegin;

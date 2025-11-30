@@ -1,13 +1,34 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef, startTransition } from 'react';
 import { requireNativeComponent, ViewStyle, NativeSyntheticEvent, View } from 'react-native';
 import { SmartCollectionItemWrapper } from './SmartCollectionItemWrapper';
 
 // JS Debug logging - separate from native logs
 const SCV_JS_DEBUG = false; // Enable JS debug logs
+const SCV_JS_FLICKER_DEBUG = true; // Enable flicker diagnostics
+const SCV_JS_RENDER_DEBUG = true; // Enable render tracking
+const SCV_JS_STATE_DEBUG = true; // Enable state change tracking
 
 const SCVJSLog = (message: string, ...args: any[]) => {
   if (SCV_JS_DEBUG) {
     console.log(`[SCVJS] ${message}`, ...args);
+  }
+};
+
+const SCVJSFlickerLog = (message: string, ...args: any[]) => {
+  if (SCV_JS_FLICKER_DEBUG) {
+    console.warn(`[SCVJS-Flicker] ${message}`, ...args);
+  }
+};
+
+const SCVJSRenderLog = (message: string, ...args: any[]) => {
+  if (SCV_JS_RENDER_DEBUG) {
+    console.log(`[SCVJS-Render] ${message}`, ...args);
+  }
+};
+
+const SCVJSStateLog = (message: string, ...args: any[]) => {
+  if (SCV_JS_STATE_DEBUG) {
+    console.log(`[SCVJS-State] ${message}`, ...args);
   }
 };
 
@@ -17,8 +38,10 @@ interface RequestItemsEvent {
 
 interface UpdateIndicesEvent {
   requestedIndices: number[];
-  activationMap: Record<number, 'active' | 'placeholder'>;
+  activationMapDelta: Record<number, 'active' | 'placeholder'>; // Delta (only changed indices)
   bufferRange: [number, number]; // [start, end] inclusive
+  overscanRange: [number, number]; // [start, end] inclusive
+  batchId: number; // Monotonic batch ID for ordering
 }
 
 interface VisibleRangeChangeEvent {
@@ -131,72 +154,171 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   const [renderedIndices, setRenderedIndices] = useState<number[]>([]);
   const [activationStates, setActivationStates] = useState<Record<number, 'active' | 'placeholder'>>({});
   
+  // Phase 3: Children cache - cache renderItem results to prevent element recreation
+  // Key: `${index}:${item.id}` (or `${index}:${item}` if no id) to handle item updates
+  const childrenCacheRef = useRef(new Map<string, React.ReactElement>());
+  
+  // Clear cache when data or renderItem changes to ensure fresh renders
+  useEffect(() => {
+    childrenCacheRef.current.clear();
+  }, [data, renderItem]);
+  
+  // Instrumentation: Track activation flips per index (only if enabled)
+  const activationFlipCounts = SCV_JS_FLICKER_DEBUG 
+    ? useRef<Map<number, { count: number; lastFlip: number; flips: number[]; lastState: 'active' | 'placeholder' | null }>>(new Map())
+    : null;
+  
+  // Instrumentation: Track render causes (only if enabled)
+  const renderCountRef = SCV_JS_RENDER_DEBUG ? useRef(0) : null;
+  const lastRenderReasonRef = SCV_JS_RENDER_DEBUG ? useRef<string>('initial') : null;
+  const lastBatchIdRef = useRef<number>(-1); // Track last batch ID for ordering
+  
   // Reset when data changes
   useEffect(() => {
     setRenderedIndices([]);
     setActivationStates({});
+    // Phase 3: Clear children cache when data length changes
+    childrenCacheRef.current.clear();
+    if (SCV_JS_FLICKER_DEBUG && activationFlipCounts) {
+      activationFlipCounts.current.clear();
+    }
   }, [data.length]);
+  
+  // Instrumentation: Track render causes (only if enabled)
+  useEffect(() => {
+    if (!SCV_JS_RENDER_DEBUG || !renderCountRef || !lastRenderReasonRef) return;
+    renderCountRef.current++;
+    SCVJSRenderLog(`Render #${renderCountRef.current} - Reason: ${lastRenderReasonRef.current}`);
+  });
+  
+  // Instrumentation: Track activation state flips (only if enabled)
+  useEffect(() => {
+    if (!SCV_JS_FLICKER_DEBUG || !activationFlipCounts) return;
+    
+    Object.entries(activationStates).forEach(([idxStr, state]) => {
+      const idx = Number(idxStr);
+      const now = Date.now();
+      const record = activationFlipCounts.current.get(idx) || { 
+        count: 0, 
+        lastFlip: 0, 
+        flips: [], 
+        lastState: null 
+      };
+      
+      // Only track if state actually changed
+      if (record.lastState !== null && record.lastState !== state) {
+        const timeSinceLastFlip = now - record.lastFlip;
+        record.flips.push(timeSinceLastFlip);
+        // Keep only last 10 flips
+        if (record.flips.length > 10) record.flips.shift();
+        
+        // Calculate flips per second
+        if (record.flips.length >= 2) {
+          const avgTimeBetweenFlips = record.flips.reduce((a, b) => a + b, 0) / record.flips.length;
+          const flipsPerSecond = 1000 / avgTimeBetweenFlips;
+          
+          if (flipsPerSecond > 2) {
+            SCVJSFlickerLog(`Index ${idx} flipping >2/sec (${flipsPerSecond.toFixed(2)} flips/sec, ${record.flips.length} samples)`);
+          }
+        }
+        
+        record.count++;
+      }
+      
+      record.lastFlip = now;
+      record.lastState = state;
+      activationFlipCounts.current.set(idx, record);
+    });
+  }, [activationStates]);
   
   // Handle native update indices (new primary event)
   const handleUpdateIndices = useCallback((event: NativeSyntheticEvent<UpdateIndicesEvent>) => {
-    const { requestedIndices, activationMap, bufferRange } = event.nativeEvent;
+    const { 
+      requestedIndices, 
+      activationMapDelta,
+      bufferRange, 
+      overscanRange,
+      batchId
+    } = event.nativeEvent;
     const [start, end] = bufferRange;
 
-    // Change detection: Only update state if values actually changed
-    setRenderedIndices(prev => {
-      const next = new Set(prev);
-      // Add all indices from activationMap (these are all indices in buffer range)
-      Object.keys(activationMap).forEach(key => {
-        const idx = parseInt(key, 10);
-        if (idx >= start && idx <= end) {
-          next.add(idx);
+    // Ignore out-of-order events using batchId
+    if (lastBatchIdRef.current >= batchId) {
+      SCVJSLog(`Ignoring out-of-order batch ${batchId} (last: ${lastBatchIdRef.current})`);
+      return;
+    }
+    lastBatchIdRef.current = batchId;
+
+    // Instrumentation: Track state change reason (only if enabled)
+    if (SCV_JS_RENDER_DEBUG && lastRenderReasonRef) {
+      lastRenderReasonRef.current = 'batched state update from onUpdateIndices';
+    }
+    
+    // BATCH STATE UPDATES: Use startTransition to batch both state updates together
+    // This reduces renders by ~50% by combining both updates into a single render cycle
+    startTransition(() => {
+      // Step 3: Additive merge for renderedIndices (add all indices in bufferRange)
+      // Phase 2: Stable array reference - return same array if contents are identical
+      setRenderedIndices(prev => {
+        const next = new Set(prev);
+        // CRITICAL: Add ALL indices in bufferRange, not just requestedIndices
+        // requestedIndices may be limited by maxToRenderPerBatch, but we need to
+        // render all indices in the bufferRange for proper virtualization
+        for (let i = start; i <= end; i++) {
+          next.add(i);
         }
-      });
-      // Also add requested indices (in case they're not in activationMap yet)
-      requestedIndices.forEach(i => next.add(i));
-      // Prune indices outside bufferRange
-      const result = Array.from(next).filter(i => i >= start && i <= end).sort((a, b) => a - b);
-      
-      // Only update if changed
-      const prevStr = prev.sort((a, b) => a - b).join(',');
-      const resultStr = result.join(',');
-      if (prevStr !== resultStr) {
+        // Also add requested indices (in case they're outside bufferRange - shouldn't happen but be safe)
+        requestedIndices.forEach(i => next.add(i));
+        // Prune indices outside bufferRange
+        const result = Array.from(next).filter(i => i >= start && i <= end).sort((a, b) => a - b);
+        
+        // Phase 2: Stable reference check - compare arrays element-by-element
+        // Return same array reference if contents are identical to prevent itemsToRender recalculation
+        if (prev.length === result.length && prev.every((v, i) => v === result[i])) {
+          // Contents are identical, return same reference to prevent unnecessary recalculation
+          return prev;
+        }
+        
+        // Contents changed, log and return new array
+        const prevStr = prev.sort((a, b) => a - b).join(',');
+        const resultStr = result.join(',');
         SCVJSLog(`renderedIndices changed: [${prevStr}] -> [${resultStr}]`);
         return result;
-      }
-      return prev; // No change, return previous to prevent re-render
-    });
+      });
 
-    // Update activationStates: prune outside buffer, merge new states
-    setActivationStates(prev => {
-      const pruned: Record<number, 'active' | 'placeholder'> = {};
-      // Keep only states within buffer range
-      Object.keys(prev).forEach(key => {
-        const idx = typeof key === 'string' ? parseInt(key, 10) : key;
-        if (idx >= start && idx <= end) {
-          pruned[idx] = prev[idx];
+      // Step 3: Delta merge for activationStates (only update changed indices)
+      setActivationStates(prev => {
+        // Start with all existing states (preserve everything)
+        const next = { ...prev };
+        
+        // Apply delta (only changed indices)
+        for (const [k, v] of Object.entries(activationMapDelta)) {
+          const idx = Number(k);
+          if (idx >= start && idx <= end) {
+            next[idx] = v as 'active' | 'placeholder';
+          }
         }
-      });
-      // Merge new activation states (activationMap contains all indices in buffer range)
-      const merged: Record<number, 'active' | 'placeholder'> = { ...pruned };
-      Object.keys(activationMap).forEach(key => {
-        const idx = typeof key === 'string' ? parseInt(key, 10) : key;
-        if (idx >= start && idx <= end) {
-          merged[idx] = activationMap[key as any];
+        
+        // Prune for indices outside bufferRange only
+        for (const i of Object.keys(next).map(Number)) {
+          if (i < start || i > end) {
+            delete next[i];
+          }
         }
+        
+        // Only update if changed
+        const prevStr = JSON.stringify(prev);
+        const nextStr = JSON.stringify(next);
+        if (prevStr !== nextStr) {
+          const nextKeys = Object.keys(next).map(k => Number(k)).sort((a, b) => a - b);
+          const finalActive = nextKeys.filter(idx => next[idx] === 'active');
+          const finalPlaceholder = nextKeys.filter(idx => next[idx] === 'placeholder');
+          SCVJSLog(`activationStates changed: ${nextKeys.length} total (active: ${finalActive.length}, placeholder: ${finalPlaceholder.length})`);
+          SCVJSStateLog(`activationStates update: ${nextKeys.length} indices, bufferRange=[${start}, ${end}]`);
+          return next;
+        }
+        return prev; // No change, return previous to prevent re-render
       });
-      
-      // Only update if changed
-      const prevStr = JSON.stringify(prev);
-      const mergedStr = JSON.stringify(merged);
-      if (prevStr !== mergedStr) {
-        const mergedKeys = Object.keys(merged).map(k => parseInt(k, 10)).sort((a, b) => a - b);
-        const finalActive = mergedKeys.filter(idx => merged[idx] === 'active');
-        const finalPlaceholder = mergedKeys.filter(idx => merged[idx] === 'placeholder');
-        SCVJSLog(`activationStates changed: ${mergedKeys.length} total (active: ${finalActive.length}, placeholder: ${finalPlaceholder.length})`);
-        return merged;
-      }
-      return prev; // No change, return previous to prevent re-render
     });
   }, []);
   
@@ -238,34 +360,51 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   // Only render items whose indices are in renderedIndices
   // Use SmartCollectionItemWrapper with activationState
   // IMPORTANT: Only call renderItem for active indices to avoid creating component trees for placeholders
-  const itemsToRender = renderedIndices
-    .filter(index => index >= 0 && index < data.length)
-    .map(index => {
-      const activationState = activationStates[index] || 'placeholder';
-      
-      // Only call renderItem for active indices
-      // For placeholders, pass null - SmartCollectionItemWrapper will handle it
-      const item = activationState === 'active' 
-        ? renderItem({ item: data[index], index })
-        : null;
-      
-      // Get estimated size for this index (for placeholder sizing)
-      const itemEstimatedSize = getEstimatedItemSize(index);
-      
-      // Reduced logging - only log on first render or when state changes
-      // (Removed per-item logging to reduce verbosity)
-      
-      return (
-        <SmartCollectionItemWrapper
-          key={index}
-          index={index}
-          activationState={activationState}
-          estimatedItemSize={itemEstimatedSize}
-        >
-          {item}
-        </SmartCollectionItemWrapper>
-      );
-    });
+  // Phase 3: Memoize with children cache to prevent element recreation when only activationStates change
+  const itemsToRender = useMemo(() => {
+    return renderedIndices
+      .filter(index => index >= 0 && index < data.length)
+      .map(index => {
+        const activationState = activationStates[index] || 'placeholder';
+        
+        // Phase 3: Use children cache to reuse element references for unchanged items
+        let item: React.ReactElement | null = null;
+        if (activationState === 'active') {
+          const dataItem = data[index];
+          // Cache key: index + item.id (or item reference if no id) to handle item updates
+          // This ensures cache is invalidated when item data changes
+          const cacheKey = `${index}:${dataItem?.id ?? dataItem}`;
+          
+          // Check cache first
+          if (!childrenCacheRef.current.has(cacheKey)) {
+            // Cache miss: create new element and cache it
+            const newElement = renderItem({ item: dataItem, index });
+            childrenCacheRef.current.set(cacheKey, newElement);
+            item = newElement;
+          } else {
+            // Cache hit: reuse existing element reference
+            item = childrenCacheRef.current.get(cacheKey)!;
+          }
+        } else {
+          // Placeholder: no children needed, SmartCollectionItemWrapper will render placeholder
+          // Optional: could cache placeholder elements too, but not necessary
+        }
+        
+        // Get estimated size for this index (for placeholder sizing)
+        const itemEstimatedSize = getEstimatedItemSize(index);
+        
+        return (
+          <SmartCollectionItemWrapper
+            key={index}
+            index={index}
+            activationState={activationState}
+            estimatedItemSize={itemEstimatedSize}
+          >
+            {item}
+          </SmartCollectionItemWrapper>
+        );
+      });
+  }, [renderedIndices, activationStates, data, renderItem, getEstimatedItemSize]);
   
   // Log summary of what's being rendered
   useEffect(() => {

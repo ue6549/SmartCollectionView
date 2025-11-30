@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { requireNativeComponent, View, ActivityIndicator, StyleSheet } from 'react-native';
 
 // JS Debug logging
@@ -18,7 +18,7 @@ interface SmartCollectionItemNativeProps {
 
 const NativeItem = requireNativeComponent<SmartCollectionItemNativeProps>('SmartCollectionItem');
 
-export function SmartCollectionItemWrapper({ 
+export const SmartCollectionItemWrapper = memo(function SmartCollectionItemWrapper({ 
   index, 
   activationState, 
   children,
@@ -57,7 +57,16 @@ export function SmartCollectionItemWrapper({
       {willRenderChildren ? children : placeholderContent}
     </NativeItem>
   );
-}
+}, (prevProps, nextProps) => {
+  // Custom comparison: only re-render if props actually changed
+  return (
+    prevProps.index === nextProps.index &&
+    prevProps.activationState === nextProps.activationState &&
+    prevProps.estimatedItemSize.width === nextProps.estimatedItemSize.width &&
+    prevProps.estimatedItemSize.height === nextProps.estimatedItemSize.height &&
+    prevProps.children === nextProps.children
+  );
+});
 
 const styles = StyleSheet.create({
   placeholderContainer: {

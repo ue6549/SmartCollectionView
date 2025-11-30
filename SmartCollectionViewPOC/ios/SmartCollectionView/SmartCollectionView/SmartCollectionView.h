@@ -76,6 +76,7 @@
 - (void)removeItemOutsideBuffer:(NSInteger)index; // Phase 1: buffer → outside
 - (void)requestItemsForVisibleRange;
 - (BOOL)hasRenderedItemAtIndex:(NSInteger)index;
+- (void)itemDidCompleteLayoutAtIndex:(NSInteger)index size:(CGSize)actualSize; // Layout completion callback
 - (NSRange)expandRangeWithOverscan:(NSRange)range;
 
 // Layout computation
