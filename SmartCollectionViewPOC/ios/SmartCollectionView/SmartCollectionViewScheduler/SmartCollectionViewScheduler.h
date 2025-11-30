@@ -56,6 +56,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)requestNextBatchIfNeeded; // Request next batch after current batch completes
 - (void)handleScrollDuringBatch; // Smart merge when scroll happens during batch
 
+// Phase 4: Throttling
+- (void)requestItemsIfNeededThrottled; // Throttled version of requestItemsIfNeeded
+
 @end
 
 NS_ASSUME_NONNULL_END

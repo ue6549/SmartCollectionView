@@ -72,7 +72,7 @@ function App(): JSX.Element {
           style={styles.rlv}
         />
       </View>
-    </View>
+        </View>
   );
 }
 

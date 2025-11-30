@@ -28,6 +28,15 @@
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *mountedBatchIndices; // Wrapper attached and child mounted
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *laidOutBatchIndices; // layoutSubviews fired and size validated
 
+// Phase 4: Throttling and visibleRange stabilization
+@property (nonatomic, strong) CADisplayLink *requestThrottleLink; // Throttle requestItemsIfNeeded to frame rate
+@property (nonatomic, assign) BOOL hasPendingRequest; // Flag to indicate pending request
+@property (nonatomic, assign) NSRange cachedVisibleRange; // Cached visibleRange result
+@property (nonatomic, assign) CGPoint cachedScrollOffset; // Scroll offset when visibleRange was cached
+@property (nonatomic, assign) CGSize cachedViewportSize; // Viewport size when visibleRange was cached
+@property (nonatomic, assign) BOOL visibleRangeCacheValid; // Whether cache is valid
+@property (nonatomic, assign) CGFloat visibleRangeScrollThreshold; // Threshold for invalidating cache (default: 50px)
+
 @end
 
 @interface SmartCollectionView (SchedulerAccess)
@@ -78,13 +87,30 @@
         _pendingBatchIndices = [NSMutableSet set];
         _mountedBatchIndices = [NSMutableSet set];
         _laidOutBatchIndices = [NSMutableSet set];
+        
+        // Phase 4: Initialize throttling and caching
+        _hasPendingRequest = NO;
+        _cachedVisibleRange = NSMakeRange(0, 0);
+        _cachedScrollOffset = CGPointZero;
+        _cachedViewportSize = CGSizeZero;
+        _visibleRangeCacheValid = NO;
+        _visibleRangeScrollThreshold = 50.0; // 50px threshold for cache invalidation
     }
     return self;
+}
+
+- (void)dealloc
+{
+    // Phase 4: Cleanup CADisplayLink
+    [self.requestThrottleLink invalidate];
+    self.requestThrottleLink = nil;
 }
 
 - (void)updateCumulativeOffsets:(NSArray<NSNumber *> *)offsets
 {
     self.cumulativeOffsets = offsets ?: @[];
+    // Phase 4: Invalidate visibleRange cache when cumulative offsets change
+    self.visibleRangeCacheValid = NO;
 }
 
 - (void)updateRenderedIndices:(NSSet<NSNumber *> *)renderedIndices
@@ -100,7 +126,9 @@
 
 - (void)notifyLayoutRecomputed
 {
-    // Placeholder for future scheduler logic (eviction, diffing, etc.)
+    // Phase 4: Invalidate visibleRange cache when layout recomputes
+    // Layout changes can affect item positions, so cache needs to be invalidated
+    self.visibleRangeCacheValid = NO;
 }
 
 - (NSRange)visibleRange
@@ -124,7 +152,19 @@
         return fallbackRange;
     }
 
+    // Phase 4: Stabilize visibleRange - cache result and only recalculate on significant scroll changes
     CGFloat startOffset = horizontal ? self.scrollOffset.x : self.scrollOffset.y;
+    CGFloat cachedOffset = horizontal ? self.cachedScrollOffset.x : self.cachedScrollOffset.y;
+    CGFloat scrollDelta = fabs(startOffset - cachedOffset);
+    
+    // Check if cache is valid (scroll hasn't changed significantly AND viewport size hasn't changed)
+    BOOL viewportSizeChanged = !CGSizeEqualToSize(self.viewportSize, self.cachedViewportSize);
+    if (self.visibleRangeCacheValid && scrollDelta < self.visibleRangeScrollThreshold && !viewportSizeChanged) {
+        // Cache hit - return cached range
+        return self.cachedVisibleRange;
+    }
+    
+    // Cache miss or invalid - recalculate
     CGFloat endOffset = startOffset + viewportLength;
 
     // Guard against overscroll (negative offsets)
@@ -244,7 +284,14 @@
         endIndex = startIndex;
     }
 
-    return NSMakeRange(startIndex, endIndex - startIndex);
+    // Phase 4: Cache the result
+    NSRange result = NSMakeRange(startIndex, endIndex - startIndex);
+    self.cachedVisibleRange = result;
+    self.cachedScrollOffset = self.scrollOffset;
+    self.cachedViewportSize = self.viewportSize;
+    self.visibleRangeCacheValid = YES;
+    
+    return result;
 }
 
 - (NSRange)rangeToMount
@@ -335,15 +382,39 @@
     return bufferRange;
 }
 
+// Phase 4: Throttled version - called from CADisplayLink
+- (void)requestItemsIfNeededThrottled
+{
+    if (!self.hasPendingRequest) {
+        return;
+    }
+    
+    self.hasPendingRequest = NO;
+    [self requestItemsIfNeededInternal];
+}
+
 - (void)requestItemsIfNeeded
 {
+    // Phase 4: Throttle to frame rate using CADisplayLink
+    if (!self.requestThrottleLink) {
+        self.requestThrottleLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(requestItemsIfNeededThrottled)];
+        self.requestThrottleLink.preferredFramesPerSecond = 60;
+        [self.requestThrottleLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    }
+    
+    // Mark that we have a pending request
+    self.hasPendingRequest = YES;
+}
+
+- (void)requestItemsIfNeededInternal
+{
     if (self.totalItemCount <= 0) {
-        SCVMemoryLog(@"requestItemsIfNeeded: totalItemCount is 0, returning");
+        SCVMemoryLog(@"requestItemsIfNeededInternal: totalItemCount is 0, returning");
         return;
     }
 
     NSRange visibleRange = [self visibleRange];
-    SCVMemoryLog(@"requestItemsIfNeeded: visibleRange=%@, totalItemCount=%ld, viewportSize=%@, scrollOffset=%@, cumulativeOffsets.count=%lu", 
+    SCVMemoryLog(@"requestItemsIfNeededInternal: visibleRange=%@, totalItemCount=%ld, viewportSize=%@, scrollOffset=%@, cumulativeOffsets.count=%lu", 
                  NSStringFromRange(visibleRange), (long)self.totalItemCount, 
                  NSStringFromCGSize(self.viewportSize), NSStringFromCGPoint(self.scrollOffset),
                  (unsigned long)self.cumulativeOffsets.count);
