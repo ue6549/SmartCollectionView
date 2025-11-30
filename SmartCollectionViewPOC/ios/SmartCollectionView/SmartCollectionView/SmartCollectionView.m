@@ -1447,6 +1447,92 @@
     return 0;
 }
 
+- (void)updateCumulativeOffsetsIncrementallyForIndices:(NSSet<NSNumber *> *)laidOutIndices
+{
+    // Priority 2: Update cumulative offsets incrementally for items that completed layout
+    // This preserves visibleRange cache validity by avoiding full recompute
+    
+    if (!laidOutIndices || laidOutIndices.count == 0) {
+        SCVLog(@"updateCumulativeOffsetsIncrementallyForIndices: No items to update");
+        return;
+    }
+    
+    NSMutableArray<NSNumber *> *newOffsets = [_cumulativeOffsets mutableCopy];
+    NSInteger itemCount = [self itemCount];
+    
+    // Ensure newOffsets has enough entries
+    while (newOffsets.count < itemCount) {
+        // Extend with estimated offsets
+        CGFloat lastOffset = newOffsets.count > 0 ? [newOffsets.lastObject doubleValue] : 0;
+        CGFloat estimatedSize = _horizontal ? _estimatedItemSize.width : _estimatedItemSize.height;
+        [newOffsets addObject:@(lastOffset + estimatedSize)];
+    }
+    
+    // Sort laid out indices to process in order
+    NSArray<NSNumber *> *sortedLaidOut = [[laidOutIndices allObjects] sortedArrayUsingSelector:@selector(compare:)];
+    
+    SCVLog(@"🔄 updateCumulativeOffsetsIncrementally: Updating %lu items", (unsigned long)sortedLaidOut.count);
+    
+    // Update offsets for each laid out item and propagate to following indices
+    for (NSNumber *indexNum in sortedLaidOut) {
+        NSInteger index = [indexNum integerValue];
+        if (index < 0 || index >= itemCount) {
+            continue;
+        }
+        
+        SmartCollectionViewLayoutSpec *spec = [self.layoutCache specForIndex:index];
+        if (!spec) {
+            continue; // Skip if no spec available
+        }
+        
+        // Calculate cumulative offset for this index
+        CGFloat offset = 0;
+        if (index > 0 && index <= newOffsets.count) {
+            // Get previous item's cumulative offset
+            offset = [newOffsets[index - 1] doubleValue];
+        }
+        
+        // Add this item's size
+        CGFloat itemSize = _horizontal ? spec.frame.size.width : spec.frame.size.height;
+        offset += itemSize;
+        
+        // Update this index
+        if (index < newOffsets.count) {
+            newOffsets[index] = @(offset);
+        } else {
+            // Extend array if needed
+            while (newOffsets.count <= index) {
+                CGFloat prevOffset = newOffsets.count > 0 ? [newOffsets.lastObject doubleValue] : 0;
+                CGFloat estimatedSize = _horizontal ? _estimatedItemSize.width : _estimatedItemSize.height;
+                [newOffsets addObject:@(prevOffset + estimatedSize)];
+            }
+            newOffsets[index] = @(offset);
+        }
+        
+        // Propagate changes to following indices
+        for (NSInteger i = index + 1; i < itemCount && i < newOffsets.count; i++) {
+            SmartCollectionViewLayoutSpec *prevSpec = [self.layoutCache specForIndex:i - 1];
+            if (prevSpec) {
+                CGFloat prevSize = _horizontal ? prevSpec.frame.size.width : prevSpec.frame.size.height;
+                CGFloat prevOffset = [newOffsets[i - 1] doubleValue];
+                newOffsets[i] = @(prevOffset + prevSize);
+            } else {
+                // Use estimated size if no spec
+                CGFloat prevOffset = [newOffsets[i - 1] doubleValue];
+                CGFloat estimatedSize = _horizontal ? _estimatedItemSize.width : _estimatedItemSize.height;
+                newOffsets[i] = @(prevOffset + estimatedSize);
+            }
+        }
+    }
+    
+    // Update cumulative offsets without invalidating cache
+    _cumulativeOffsets = newOffsets;
+    [self.scheduler updateCumulativeOffsetsWithoutInvalidation:[newOffsets copy]];
+    
+    SCVLog(@"✅ updateCumulativeOffsetsIncrementally: Updated offsets for %lu items (cache preserved)", 
+           (unsigned long)sortedLaidOut.count);
+}
+
 - (NSRange)visibleItemRange
 {
     return [self.scheduler visibleRange];

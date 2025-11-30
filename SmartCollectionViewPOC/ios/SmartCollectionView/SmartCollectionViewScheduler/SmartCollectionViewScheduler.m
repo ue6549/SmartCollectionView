@@ -24,7 +24,7 @@
 @property (nonatomic, assign) NSInteger batchId; // Monotonic batch ID for ordering
 
 // Batch lifecycle tracking
-@property (nonatomic, strong) NSMutableSet<NSNumber *> *pendingBatchIndices; // Requested from JS, not yet laid out
+@property (nonatomic, strong, readwrite) NSMutableSet<NSNumber *> *pendingBatchIndices; // Requested from JS, not yet laid out
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *mountedBatchIndices; // Wrapper attached and child mounted
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *laidOutBatchIndices; // layoutSubviews fired and size validated
 
@@ -35,7 +35,7 @@
 @property (nonatomic, assign) CGPoint cachedScrollOffset; // Scroll offset when visibleRange was cached
 @property (nonatomic, assign) CGSize cachedViewportSize; // Viewport size when visibleRange was cached
 @property (nonatomic, assign) BOOL visibleRangeCacheValid; // Whether cache is valid
-@property (nonatomic, assign) CGFloat visibleRangeScrollThreshold; // Threshold for invalidating cache (default: 50px)
+// Note: visibleRangeScrollThreshold is declared in header, not redeclared here
 
 // Priority 1: Cache derived ranges (gated on visibleRange changes)
 @property (nonatomic, assign) NSRange cachedOverscanRange; // Cached overscanRange result
@@ -139,6 +139,23 @@
     // Priority 1: Invalidate derived range caches too (gated on visibleRange)
     self.cachedOverscanRange = NSMakeRange(0, 0);
     self.cachedBufferRange = NSMakeRange(0, 0);
+}
+
+- (void)updateCumulativeOffsetsWithoutInvalidation:(NSArray<NSNumber *> *)offsets
+{
+    // Priority 2: Update cumulative offsets without invalidating visibleRange cache
+    // This is used for incremental updates during batch completion
+    NSArray<NSNumber *> *oldOffsets = self.cumulativeOffsets;
+    self.cumulativeOffsets = offsets ?: @[];
+    
+    // Log when cumulative offsets change (but don't invalidate cache)
+    BOOL offsetsChanged = ![oldOffsets isEqualToArray:self.cumulativeOffsets];
+    if (offsetsChanged) {
+        SCVVisibleRangeLog(@"🔄 updateCumulativeOffsetsWithoutInvalidation: count=%lu -> %lu (cache preserved)", 
+                          (unsigned long)oldOffsets.count, (unsigned long)self.cumulativeOffsets.count);
+    }
+    // Note: We intentionally do NOT invalidate visibleRangeCacheValid here
+    // This allows incremental updates to preserve cache stability
 }
 
 - (void)updateRenderedIndices:(NSSet<NSNumber *> *)renderedIndices
@@ -865,15 +882,49 @@
 
 - (void)onBatchComplete
 {
-    // 1. Update cumulative offsets with actual sizes from laid out items
-    // For now, trigger a layout recompute to update offsets with actual sizes
-    // TODO: Optimize to incremental updates in future step
-    [self.owner recomputeLayout];
+    // Priority 2: Decouple layout updates from range recompute
+    // Use incremental updates instead of full recompute to preserve cache stability
     
-    // 2. Recalculate ranges (using actual sizes for laid out items)
-    // This happens automatically when we call recomputeLayout above
+    // 1. Capture old content size before updates
+    CGSize oldContentSize = self.owner.contentSize;
     
-    // 3. Clear completed batch
+    // 2. Update cumulative offsets incrementally (preserves visibleRange cache)
+    // Pass laid out indices to the incremental update method
+    [self.owner updateCumulativeOffsetsIncrementallyForIndices:[self.laidOutBatchIndices copy]];
+    
+    // 3. Update content size from updated cumulative offsets
+    [self.owner updateContentSize];
+    
+    // 4. Check if content size changed significantly (>20% or >100px threshold)
+    CGSize newContentSize = self.owner.contentSize;
+    
+    CGFloat sizeDelta = self.isHorizontal ? 
+        fabs(newContentSize.width - oldContentSize.width) : 
+        fabs(newContentSize.height - oldContentSize.height);
+    
+    CGFloat sizeThreshold = self.isHorizontal ? 
+        MAX(oldContentSize.width * 0.2, 100.0) : 
+        MAX(oldContentSize.height * 0.2, 100.0);
+    
+    BOOL significantChange = (sizeDelta > sizeThreshold || CGSizeEqualToSize(oldContentSize, CGSizeZero));
+    
+    if (significantChange) {
+        // Significant change - invalidate cache and recompute ranges
+        SCVLog(@"⚠️  Batch complete: Significant content size change (delta=%.1f, threshold=%.1f), invalidating cache", 
+               sizeDelta, sizeThreshold);
+        self.visibleRangeCacheValid = NO;
+        self.cachedOverscanRange = NSMakeRange(0, 0);
+        self.cachedBufferRange = NSMakeRange(0, 0);
+        
+        // Trigger full recompute for significant changes
+        [self.owner recomputeLayout];
+    } else {
+        // Minor change - cache preserved, no recompute needed
+        SCVLog(@"✅ Batch complete: Minor content size change (delta=%.1f, threshold=%.1f), cache preserved", 
+               sizeDelta, sizeThreshold);
+    }
+    
+    // 5. Clear completed batch
     NSArray<NSNumber *> *completedIndices = [self.pendingBatchIndices allObjects];
     [self.pendingBatchIndices removeAllObjects];
     [self.mountedBatchIndices removeAllObjects];
@@ -881,7 +932,7 @@
     
     SCVLog(@"🧹 Batch cleared: %lu items completed", (unsigned long)completedIndices.count);
     
-    // 4. Request next batch if needed (Step 4: Pipelining - don't wait)
+    // 6. Request next batch if needed (Step 4: Pipelining - don't wait)
     dispatch_async(dispatch_get_main_queue(), ^{
         [self requestNextBatchIfNeeded];
     });

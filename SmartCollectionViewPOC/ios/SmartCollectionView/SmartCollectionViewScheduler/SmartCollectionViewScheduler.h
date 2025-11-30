@@ -37,6 +37,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)init NS_UNAVAILABLE;
 
 - (void)updateCumulativeOffsets:(NSArray<NSNumber *> *)offsets;
+- (void)updateCumulativeOffsetsWithoutInvalidation:(NSArray<NSNumber *> *)offsets; // Priority 2: Update offsets without invalidating visibleRange cache
 - (void)updateRenderedIndices:(NSSet<NSNumber *> *)renderedIndices;
 - (void)notifyLayoutRecomputed;
 

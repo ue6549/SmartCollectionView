@@ -87,5 +87,6 @@
 - (CGFloat)getCumulativeOffsetAtIndex:(NSInteger)index;
 - (void)updateContentSize;
 - (void)updateVisibleItems;
+- (void)updateCumulativeOffsetsIncrementallyForIndices:(NSSet<NSNumber *> *)laidOutIndices; // Priority 2: Incremental offset updates without cache invalidation
 
 @end
