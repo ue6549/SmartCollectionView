@@ -69,6 +69,7 @@ interface SmartCollectionViewNativeProps {
   initialOverscanCount?: number; // Optional: override overscanCount during initial mount
   initialOverscanLength?: number; // Optional: override overscanLength during initial mount
   initialShadowBufferMultiplier?: number; // Optional: override shadowBufferMultiplier during initial mount
+  visibleRangeScrollThreshold?: number; // Threshold for invalidating visibleRange cache (default: 20px)
   
   // Layout
   horizontal?: boolean;
@@ -101,6 +102,7 @@ interface SmartCollectionViewProps {
   initialOverscanCount?: number;      // Optional: override overscanCount during initial mount
   initialOverscanLength?: number;     // Optional: override overscanLength during initial mount
   initialShadowBufferMultiplier?: number; // Optional: override shadowBufferMultiplier during initial mount
+  visibleRangeScrollThreshold?: number; // Threshold for invalidating visibleRange cache (default: 20px)
   
   // Layout
   horizontal?: boolean;
@@ -136,6 +138,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   initialOverscanCount,
   initialOverscanLength,
   initialShadowBufferMultiplier,
+  visibleRangeScrollThreshold,
   horizontal = true,
   estimatedItemSize = {width: 100, height: 80},
   useFlatList = false,
@@ -433,6 +436,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
     ...(initialOverscanCount !== undefined && { initialOverscanCount }),
     ...(initialOverscanLength !== undefined && { initialOverscanLength }),
     ...(initialShadowBufferMultiplier !== undefined && { initialShadowBufferMultiplier }),
+    ...(visibleRangeScrollThreshold !== undefined && { visibleRangeScrollThreshold }),
     horizontal,
     estimatedItemSize,
     onRequestItems: handleRequestItems,

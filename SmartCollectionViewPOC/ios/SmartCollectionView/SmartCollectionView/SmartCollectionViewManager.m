@@ -40,6 +40,7 @@ RCT_EXPORT_VIEW_PROPERTY(initialShadowBufferMultiplier, CGFloat)
 RCT_EXPORT_VIEW_PROPERTY(horizontal, BOOL)
 RCT_EXPORT_VIEW_PROPERTY(estimatedItemSize, CGSize)
 RCT_EXPORT_VIEW_PROPERTY(totalItemCount, NSInteger)
+RCT_EXPORT_VIEW_PROPERTY(visibleRangeScrollThreshold, CGFloat)
 
 // Export events
 RCT_EXPORT_VIEW_PROPERTY(onRequestItems, RCTDirectEventBlock)

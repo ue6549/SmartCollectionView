@@ -37,6 +37,12 @@
 @property (nonatomic, assign) BOOL visibleRangeCacheValid; // Whether cache is valid
 @property (nonatomic, assign) CGFloat visibleRangeScrollThreshold; // Threshold for invalidating cache (default: 50px)
 
+// Priority 1: Cache derived ranges (gated on visibleRange changes)
+@property (nonatomic, assign) NSRange cachedOverscanRange; // Cached overscanRange result
+@property (nonatomic, assign) NSRange cachedBufferRange; // Cached bufferRange result
+@property (nonatomic, assign) NSInteger cachedOverscanCount; // Track overscanCount when cached
+@property (nonatomic, assign) CGFloat cachedShadowBufferMultiplier; // Track shadowBufferMultiplier when cached
+
 @end
 
 @interface SmartCollectionView (SchedulerAccess)
@@ -94,7 +100,13 @@
         _cachedScrollOffset = CGPointZero;
         _cachedViewportSize = CGSizeZero;
         _visibleRangeCacheValid = NO;
-        _visibleRangeScrollThreshold = 50.0; // 50px threshold for cache invalidation
+        _visibleRangeScrollThreshold = 20.0; // 20px threshold for cache invalidation (configurable via prop)
+        
+        // Priority 1: Initialize derived range caches
+        _cachedOverscanRange = NSMakeRange(0, 0);
+        _cachedBufferRange = NSMakeRange(0, 0);
+        _cachedOverscanCount = 0;
+        _cachedShadowBufferMultiplier = 0.0;
     }
     return self;
 }
@@ -108,9 +120,25 @@
 
 - (void)updateCumulativeOffsets:(NSArray<NSNumber *> *)offsets
 {
+    NSArray<NSNumber *> *oldOffsets = self.cumulativeOffsets;
     self.cumulativeOffsets = offsets ?: @[];
+    
+    // Log when cumulative offsets change
+    BOOL offsetsChanged = ![oldOffsets isEqualToArray:self.cumulativeOffsets];
+    if (offsetsChanged) {
+        SCVVisibleRangeLog(@"🔄 updateCumulativeOffsets: count=%lu -> %lu, invalidating visibleRange cache", 
+                          (unsigned long)oldOffsets.count, (unsigned long)self.cumulativeOffsets.count);
+        if (self.cumulativeOffsets.count > 0 && self.cumulativeOffsets.count <= 10) {
+            SCVVisibleRangeLog(@"   First few offsets: %@", 
+                              [self.cumulativeOffsets subarrayWithRange:NSMakeRange(0, MIN(5, self.cumulativeOffsets.count))]);
+        }
+    }
+    
     // Phase 4: Invalidate visibleRange cache when cumulative offsets change
     self.visibleRangeCacheValid = NO;
+    // Priority 1: Invalidate derived range caches too (gated on visibleRange)
+    self.cachedOverscanRange = NSMakeRange(0, 0);
+    self.cachedBufferRange = NSMakeRange(0, 0);
 }
 
 - (void)updateRenderedIndices:(NSSet<NSNumber *> *)renderedIndices
@@ -126,9 +154,14 @@
 
 - (void)notifyLayoutRecomputed
 {
+    SCVVisibleRangeLog(@"🔄 notifyLayoutRecomputed: invalidating visibleRange cache (layout changed)");
+    
     // Phase 4: Invalidate visibleRange cache when layout recomputes
     // Layout changes can affect item positions, so cache needs to be invalidated
     self.visibleRangeCacheValid = NO;
+    // Priority 1: Invalidate derived range caches too (gated on visibleRange)
+    self.cachedOverscanRange = NSMakeRange(0, 0);
+    self.cachedBufferRange = NSMakeRange(0, 0);
 }
 
 - (NSRange)visibleRange
@@ -161,11 +194,23 @@
     BOOL viewportSizeChanged = !CGSizeEqualToSize(self.viewportSize, self.cachedViewportSize);
     if (self.visibleRangeCacheValid && scrollDelta < self.visibleRangeScrollThreshold && !viewportSizeChanged) {
         // Cache hit - return cached range
+        SCVMemoryLog(@"✅ visibleRange cache HIT: scrollDelta=%.1f (threshold=%.1f), returning cached=%@", 
+                     scrollDelta, self.visibleRangeScrollThreshold, NSStringFromRange(self.cachedVisibleRange));
         return self.cachedVisibleRange;
     }
     
+    // Cache miss - log why
+    SCVMemoryLog(@"❌ visibleRange cache MISS: scrollDelta=%.1f (threshold=%.1f), valid=%@, viewportChanged=%@, recalculating...", 
+                 scrollDelta, self.visibleRangeScrollThreshold, 
+                 self.visibleRangeCacheValid ? @"YES" : @"NO",
+                 viewportSizeChanged ? @"YES" : @"NO");
+    
+    SCVVisibleRangeLog(@"📐 visibleRange CALCULATION START: scrollOffset=%.1f, viewportLength=%.1f, itemCount=%ld, cumulativeOffsets.count=%lu", 
+                      startOffset, viewportLength, (long)itemCount, (unsigned long)self.cumulativeOffsets.count);
+    
     // Cache miss or invalid - recalculate
     CGFloat endOffset = startOffset + viewportLength;
+    SCVVisibleRangeLog(@"   Viewport boundaries: startOffset=%.1f, endOffset=%.1f", startOffset, endOffset);
 
     // Guard against overscroll (negative offsets)
     // During overscroll at the start edge, return a safe range to prevent layout issues
@@ -181,6 +226,8 @@
 
     // Binary search for start index using cumulative offsets if available
     if (self.cumulativeOffsets.count == itemCount) {
+        SCVVisibleRangeLog(@"   Using CUMULATIVE OFFSETS for calculation");
+        
         NSInteger left = 0;
         NSInteger right = itemCount - 1;
         while (left <= right) {
@@ -208,15 +255,27 @@
         }
         endIndex = MAX(startIndex, MIN(left, itemCount));
 
+        SCVVisibleRangeLog(@"   Initial range from binary search: [%ld, %ld)", (long)startIndex, (long)endIndex - 1);
+
         // Ensure items actually intersect viewport
         if (endIndex > startIndex) {
             NSInteger intersectLeft = startIndex;
             NSInteger intersectRight = endIndex - 1;
             NSInteger lastIntersectingIndex = startIndex - 1;
+            NSInteger estimatedCount = 0;
+            NSInteger actualCount = 0;
             while (intersectLeft <= intersectRight) {
                 NSInteger mid = (intersectLeft + intersectRight) / 2;
                 CGFloat itemStart = [self.cumulativeOffsets[mid] doubleValue];
                 CGSize itemSize = [self.owner sizeForItemAtIndex:mid];
+                // Check if size is estimated (compare with estimatedItemSize)
+                CGSize estimatedSize = self.owner.estimatedItemSize;
+                BOOL isEstimated = CGSizeEqualToSize(itemSize, estimatedSize);
+                if (isEstimated) {
+                    estimatedCount++;
+                } else {
+                    actualCount++;
+                }
                 CGFloat itemEnd = itemStart + (horizontal ? itemSize.width : itemSize.height);
                 if (itemEnd > startOffset) {
                     lastIntersectingIndex = mid;
@@ -225,6 +284,7 @@
                     intersectRight = mid - 1;
                 }
             }
+            SCVVisibleRangeLog(@"   Intersection check: estimated sizes=%ld, actual sizes=%ld", (long)estimatedCount, (long)actualCount);
             if (lastIntersectingIndex >= startIndex) {
                 endIndex = lastIntersectingIndex + 1;
             } else {
@@ -232,6 +292,9 @@
             }
         }
     } else {
+        SCVVisibleRangeLog(@"   Using LAYOUT CACHE for calculation (cumulativeOffsets.count=%lu != itemCount=%ld)", 
+                          (unsigned long)self.cumulativeOffsets.count, (long)itemCount);
+        
         // Fallback: linear scan using layout cache if cumulative offsets are not available
         // CRITICAL FIX: If layout cache is also empty (initial mount), use small initial range
         // This prevents returning {0, itemCount} which causes all items to be rendered
@@ -250,6 +313,7 @@
             NSRange fallbackRange = NSMakeRange(0, initialLength);
             SCVMemoryLog(@"visibleRange: No cumulativeOffsets or layout cache, using initial fallback range=%@", 
                          NSStringFromRange(fallbackRange));
+            SCVVisibleRangeLog(@"   FALLBACK: No layout data, returning initial range=%@", NSStringFromRange(fallbackRange));
             return fallbackRange;
         }
         
@@ -277,6 +341,8 @@
         }
         startIndex = firstCandidate;
         endIndex = MIN(itemCount, lastCandidate + 1);
+        
+        SCVVisibleRangeLog(@"   Layout cache scan result: [%ld, %ld]", (long)startIndex, (long)endIndex - 1);
     }
 
     if (startIndex >= endIndex) {
@@ -286,10 +352,54 @@
 
     // Phase 4: Cache the result
     NSRange result = NSMakeRange(startIndex, endIndex - startIndex);
+    
+    // Priority 1: Check if visibleRange actually changed BEFORE updating cache
+    // This is critical: we need to compare with the OLD cachedVisibleRange, not the new one
+    NSRange oldCachedVisibleRange = self.cachedVisibleRange; // Capture old value before updating
+    BOOL visibleRangeChanged = !NSEqualRanges(result, oldCachedVisibleRange);
+    
+    SCVVisibleRangeLog(@"📊 visibleRange RESULT: [%ld, %ld] (length=%ld)", 
+                      (long)result.location, (long)NSMaxRange(result) - 1, (long)result.length);
+    if (visibleRangeChanged) {
+        SCVVisibleRangeLog(@"   ⚠️ CHANGED from previous: %@ -> %@", 
+                          NSStringFromRange(oldCachedVisibleRange), NSStringFromRange(result));
+    } else {
+        SCVVisibleRangeLog(@"   ✓ UNCHANGED from previous: %@", NSStringFromRange(result));
+    }
+    
+    // Log sample sizes for items in the range to see if estimated vs actual
+    if (result.length > 0 && result.length <= 20) {
+        CGSize estimatedSize = self.owner.estimatedItemSize;
+        NSMutableString *sizeInfo = [NSMutableString stringWithString:@"   Size sample: "];
+        NSInteger sampleCount = MIN(5, result.length);
+        for (NSInteger i = 0; i < sampleCount; i++) {
+            NSInteger idx = result.location + i;
+            CGSize itemSize = [self.owner sizeForItemAtIndex:idx];
+            BOOL isEstimated = CGSizeEqualToSize(itemSize, estimatedSize);
+            CGFloat sizeValue = horizontal ? itemSize.width : itemSize.height;
+            [sizeInfo appendFormat:@"[%ld:%.1f%@] ", (long)idx, sizeValue, isEstimated ? @"(est)" : @"(act)"];
+        }
+        SCVVisibleRangeLog(@"%@", sizeInfo);
+    }
+    
+    // Update cache
     self.cachedVisibleRange = result;
     self.cachedScrollOffset = self.scrollOffset;
     self.cachedViewportSize = self.viewportSize;
     self.visibleRangeCacheValid = YES;
+    
+    // Priority 1: If visibleRange changed, invalidate derived caches so they recalculate
+    // This ensures rangeToMount knows visibleRange changed and recalculates overscanRange
+    if (visibleRangeChanged) {
+        SCVMemoryLog(@"🔄 visibleRange CHANGED: %@ -> %@, invalidating derived caches (overscanRange=%@, bufferRange=%@)", 
+                     NSStringFromRange(oldCachedVisibleRange), NSStringFromRange(result),
+                     NSStringFromRange(self.cachedOverscanRange), NSStringFromRange(self.cachedBufferRange));
+        self.cachedOverscanRange = NSMakeRange(0, 0);
+        self.cachedBufferRange = NSMakeRange(0, 0);
+    } else {
+        SCVMemoryLog(@"➡️ visibleRange UNCHANGED: %@ (cache hit, keeping derived caches)", 
+                     NSStringFromRange(result));
+    }
     
     return result;
 }
@@ -303,6 +413,28 @@
         return NSMakeRange(0, 0);
     }
 
+    // Priority 1: Gate on visibleRange - only recalculate if visibleRange changed
+    // If visibleRange is cached (cache hit), return cached overscanRange
+    // Also check if overscanCount hasn't changed (tuning prop)
+    BOOL visibleRangeMatches = NSEqualRanges(visibleRange, self.cachedVisibleRange);
+    BOOL overscanCountMatches = (self.overscanCount == self.cachedOverscanCount);
+    BOOL hasCachedOverscan = (self.cachedOverscanRange.length > 0);
+    
+    if (self.visibleRangeCacheValid && visibleRangeMatches && overscanCountMatches && hasCachedOverscan) {
+        // Cache hit - visibleRange unchanged, return cached overscanRange
+        SCVMemoryLog(@"✅ rangeToMount cache HIT: overscanRange=%@ (visibleRange=%@ unchanged, overscanCount=%ld)", 
+                     NSStringFromRange(self.cachedOverscanRange), NSStringFromRange(visibleRange), (long)self.overscanCount);
+        return self.cachedOverscanRange;
+    }
+    
+    // Cache miss - log why
+    SCVMemoryLog(@"❌ rangeToMount cache MISS: visibleRange=%@, cachedVisibleRange=%@, valid=%@, visibleMatch=%@, overscanMatch=%@, hasCached=%@, recalculating...", 
+                 NSStringFromRange(visibleRange), NSStringFromRange(self.cachedVisibleRange),
+                 self.visibleRangeCacheValid ? @"YES" : @"NO",
+                 visibleRangeMatches ? @"YES" : @"NO",
+                 overscanCountMatches ? @"YES" : @"NO",
+                 hasCachedOverscan ? @"YES" : @"NO");
+
     // Check if viewport is known - if not, return visibleRange as-is (no overscan)
     BOOL horizontal = self.isHorizontal;
     CGFloat viewportLength = horizontal ? self.viewportSize.width : self.viewportSize.height;
@@ -310,9 +442,11 @@
         // Viewport unknown: return visibleRange directly (already limited to initialNumToRender)
         SCVMemoryLog(@"rangeToMount: viewport unknown, returning visibleRange=%@ directly (no overscan)", 
                      NSStringFromRange(visibleRange));
+        // Don't cache this case - viewport will become known later
         return visibleRange;
     }
 
+    // Cache miss - recalculate
     // Viewport is known: apply overscan buffer
     NSInteger bufferCount = self.overscanCount;
     if (self.overscanLength > 0) {
@@ -336,8 +470,15 @@
     }
     
     NSRange mountRange = NSMakeRange(start, end - start);
-    SCVMemoryLog(@"rangeToMount: visibleRange=%@, bufferCount=%ld, mountRange=%@ (viewport known)", 
-                 NSStringFromRange(visibleRange), (long)bufferCount, NSStringFromRange(mountRange));
+    
+    // Priority 1: Update cache (only when visibleRange changed or overscanCount changed)
+    NSRange oldOverscanRange = self.cachedOverscanRange;
+    self.cachedOverscanRange = mountRange;
+    self.cachedOverscanCount = self.overscanCount;
+    
+    SCVMemoryLog(@"❌ rangeToMount RECALCULATED: overscanRange %@ -> %@ (visibleRange=%@, overscanCount=%ld)", 
+                 NSStringFromRange(oldOverscanRange), NSStringFromRange(mountRange), 
+                 NSStringFromRange(visibleRange), (long)self.overscanCount);
 
     return mountRange;
 }
@@ -354,6 +495,27 @@
         return NSMakeRange(0, 0);
     }
     
+    // Priority 1: Gate on overscanRange - only recalculate if overscanRange changed
+    // If overscanRange is unchanged (from rangeToMount cache hit), return cached bufferRange
+    // Also check if shadowBufferMultiplier hasn't changed (tuning prop)
+    BOOL overscanRangeMatches = NSEqualRanges(mountRange, self.cachedOverscanRange);
+    BOOL multiplierMatches = (self.shadowBufferMultiplier == self.cachedShadowBufferMultiplier);
+    BOOL hasCachedBuffer = (self.cachedBufferRange.length > 0);
+    
+    if (overscanRangeMatches && multiplierMatches && hasCachedBuffer) {
+        // Cache hit - overscanRange unchanged, return cached bufferRange
+        SCVMemoryLog(@"✅ rangeToRequest cache HIT: bufferRange=%@ (overscanRange=%@ unchanged, multiplier=%.2f)", 
+                     NSStringFromRange(self.cachedBufferRange), NSStringFromRange(mountRange), self.shadowBufferMultiplier);
+        return self.cachedBufferRange;
+    }
+    
+    // Cache miss - log why
+    SCVMemoryLog(@"❌ rangeToRequest cache MISS: overscanRange=%@, cachedOverscanRange=%@, overscanMatch=%@, multiplierMatch=%@, hasCached=%@, recalculating...", 
+                 NSStringFromRange(mountRange), NSStringFromRange(self.cachedOverscanRange),
+                 overscanRangeMatches ? @"YES" : @"NO",
+                 multiplierMatches ? @"YES" : @"NO",
+                 hasCachedBuffer ? @"YES" : @"NO");
+    
     // Check if viewport is known - if not, return mountRange as-is (no shadow buffer)
     BOOL horizontal = self.isHorizontal;
     CGFloat viewportLength = horizontal ? self.viewportSize.width : self.viewportSize.height;
@@ -361,9 +523,11 @@
         // Viewport unknown: return mountRange directly (already limited to initialNumToRender)
         SCVMemoryLog(@"rangeToRequest: viewport unknown, returning mountRange=%@ directly (no shadow buffer)", 
                      NSStringFromRange(mountRange));
+        // Don't cache this case - viewport will become known later
         return mountRange;
     }
     
+    // Cache miss - recalculate
     // Viewport is known: apply shadow buffer multiplier
     NSInteger bufferExtension = (NSInteger)(mountRange.length * (self.shadowBufferMultiplier - 1.0));
     NSInteger start = MAX(0, (NSInteger)mountRange.location - bufferExtension);
@@ -375,9 +539,15 @@
     }
     
     NSRange bufferRange = NSMakeRange(start, end - start);
-    SCVMemoryLog(@"rangeToRequest: mountRange=%@, shadowBufferMultiplier=%.2f, bufferExtension=%ld, bufferRange=%@, itemCount=%ld (viewport known)", 
-                 NSStringFromRange(mountRange), self.shadowBufferMultiplier, (long)bufferExtension, 
-                 NSStringFromRange(bufferRange), (long)itemCount);
+    
+    // Priority 1: Update cache (only when overscanRange changed or shadowBufferMultiplier changed)
+    NSRange oldBufferRange = self.cachedBufferRange;
+    self.cachedBufferRange = bufferRange;
+    self.cachedShadowBufferMultiplier = self.shadowBufferMultiplier;
+    
+    SCVMemoryLog(@"❌ rangeToRequest RECALCULATED: bufferRange %@ -> %@ (overscanRange=%@, multiplier=%.2f)", 
+                 NSStringFromRange(oldBufferRange), NSStringFromRange(bufferRange), 
+                 NSStringFromRange(mountRange), self.shadowBufferMultiplier);
     
     return bufferRange;
 }
@@ -575,6 +745,11 @@
         // Note: activationMap changes are redundant if we gate on overscanRange, since activation
         // states are determined by overscanRange membership
         BOOL shouldEmit = overscanRangeChanged || needed.count > 0;
+        
+        SCVMemoryLog(@"📡 Emission decision: overscanRangeChanged=%@ (old=%@, new=%@), needed.count=%lu, shouldEmit=%@", 
+                     overscanRangeChanged ? @"YES" : @"NO",
+                     NSStringFromRange(_previousOverscanRange), NSStringFromRange(overscanRange),
+                     (unsigned long)needed.count, shouldEmit ? @"YES" : @"NO");
         
         if (shouldEmit) {
             // Calculate activationMapDelta (only changed indices)

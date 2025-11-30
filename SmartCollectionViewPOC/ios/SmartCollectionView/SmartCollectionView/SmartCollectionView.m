@@ -94,6 +94,7 @@
     _initialOverscanCount = 0; // 0 = use overscanCount
     _initialOverscanLength = 0; // 0 = use overscanLength
     _initialShadowBufferMultiplier = 0; // 0 = use shadowBufferMultiplier
+    _visibleRangeScrollThreshold = 20.0; // Default: 20px threshold for visibleRange cache invalidation
     _hasScrolled = NO;
     _horizontal = YES;
     _estimatedItemSize = CGSizeMake(100, 80);
@@ -1235,6 +1236,7 @@
     self.scheduler.overscanLength = effectiveOverscanLength;
     self.scheduler.shadowBufferMultiplier = effectiveShadowBuffer;
     self.scheduler.totalItemCount = [self itemCount]; // Ensure totalItemCount is always synced
+    self.scheduler.visibleRangeScrollThreshold = _visibleRangeScrollThreshold > 0 ? _visibleRangeScrollThreshold : 20.0; // Default to 20px if not set
 }
 
 - (NSInteger)effectiveMaxToRenderPerBatch
@@ -1829,6 +1831,15 @@
         return;
     }
     _maxToRenderPerBatch = maxToRenderPerBatch;
+    [self updateSchedulerWithEffectiveValues];
+}
+
+- (void)setVisibleRangeScrollThreshold:(CGFloat)visibleRangeScrollThreshold
+{
+    if (fabs(_visibleRangeScrollThreshold - visibleRangeScrollThreshold) < DBL_EPSILON) {
+        return;
+    }
+    _visibleRangeScrollThreshold = visibleRangeScrollThreshold;
     [self updateSchedulerWithEffectiveValues];
 }
 

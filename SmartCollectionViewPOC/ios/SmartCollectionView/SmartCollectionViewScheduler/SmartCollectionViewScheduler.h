@@ -27,6 +27,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) CGPoint scrollOffset;
 @property (nonatomic, assign) CGSize viewportSize;
 @property (nonatomic, assign) NSInteger totalItemCount;
+@property (nonatomic, assign) CGFloat visibleRangeScrollThreshold; // Threshold for invalidating visibleRange cache (default: 20px)
 
 - (instancetype)initWithOwner:(SmartCollectionView *)owner
                   layoutCache:(SmartCollectionViewLayoutCache *)layoutCache
