@@ -23,7 +23,7 @@
 @property (nonatomic, assign) CGFloat initialShadowBufferMultiplier; // Default: 0 (use shadowBufferMultiplier)
 
 @property (nonatomic, assign) BOOL horizontal;
-@property (nonatomic, assign) CGSize estimatedItemSize;
+@property (nonatomic, assign) CGSize defaultItemSize;
 @property (nonatomic, assign) NSInteger totalItemCount;
 @property (nonatomic, assign) CGFloat visibleRangeScrollThreshold; // Threshold for invalidating visibleRange cache (default: 20px)
 

@@ -32,6 +32,9 @@ const SCVJSStateLog = (message: string, ...args: any[]) => {
   }
 };
 
+// Module-level constant for default estimated size (stable reference for React.memo)
+const FLAT_LIST_DEFAULT_SIZE = { width: 50, height: 50 };
+
 interface RequestItemsEvent {
   indices: number[];
 }
@@ -73,10 +76,11 @@ interface SmartCollectionViewNativeProps {
   
   // Layout
   horizontal?: boolean;
-  estimatedItemSize?: {width: number, height: number};
+  defaultItemSize?: {width: number, height: number};
   
   // Events
   onRequestItems?: (event: NativeSyntheticEvent<RequestItemsEvent>) => void;
+  onUpdateIndices?: (event: NativeSyntheticEvent<UpdateIndicesEvent>) => void;
   onVisibleRangeChange?: (event: NativeSyntheticEvent<VisibleRangeChangeEvent>) => void;
   onScroll?: (event: NativeSyntheticEvent<ScrollEvent>) => void;
   onScrollBeginDrag?: (event: NativeSyntheticEvent<ScrollEvent>) => void;
@@ -90,7 +94,27 @@ interface SmartCollectionViewNativeProps {
 
 interface SmartCollectionViewProps {
   data: any[];
+  /**
+   * Render function for each item.
+   * 
+   * @recommendation For optimal performance, wrap your row component in React.memo:
+   * 
+   * ```tsx
+   * const Row = React.memo(({ item, index }) => {
+   *   return <YourRowComponent item={item} />;
+   * });
+   * 
+   * const renderItem = useCallback(
+   *   ({ item, index }) => <Row item={item} index={index} />,
+   *   [] // or with stable dependencies
+   * );
+   * ```
+   * 
+   * This ensures that even if SmartCollectionView recreates element references,
+   * your row component won't re-render unnecessarily.
+   */
   renderItem: (info: {item: any, index: number}) => React.ReactElement;
+  keyExtractor: (item: any, index: number) => string; // Required: stable identity for items
   
   // Virtualization controls
   initialNumToRender?: number;        // Default: 10
@@ -106,7 +130,22 @@ interface SmartCollectionViewProps {
   
   // Layout
   horizontal?: boolean;
-  estimatedItemSize?: {width: number, height: number};
+  /**
+   * Default size for all items.
+   * Used as fallback when getItemSize is not provided or returns null.
+   * This is the uniform size applied to every item by default.
+   */
+  defaultItemSize?: {width: number, height: number};
+  /**
+   * Per-index sizing function (follows FlatList's getItemLayout pattern).
+   * Called for each item to get its estimated size.
+   * Return null to use defaultItemSize for that item.
+   * 
+   * @param item - The data item at this index
+   * @param index - The index of the item
+   * @returns Size object or null to use default
+   */
+  getItemSize?: (item: any, index: number) => {width: number, height: number} | null;
   
   // Events
   onRequestItems?: (event: NativeSyntheticEvent<RequestItemsEvent>) => void;
@@ -129,6 +168,7 @@ const SmartCollectionViewNative = requireNativeComponent<SmartCollectionViewNati
 const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   data,
   renderItem,
+  keyExtractor,
   initialNumToRender = 2,
   maxToRenderPerBatch = 1,
   overscanCount = 1,
@@ -140,7 +180,8 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   initialShadowBufferMultiplier,
   visibleRangeScrollThreshold,
   horizontal = true,
-  estimatedItemSize = {width: 100, height: 80},
+  defaultItemSize = {width: 100, height: 80},
+  getItemSize,
   useFlatList = false,
   onRequestItems,
   onVisibleRangeChange,
@@ -157,14 +198,8 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   const [renderedIndices, setRenderedIndices] = useState<number[]>([]);
   const [activationStates, setActivationStates] = useState<Record<number, 'active' | 'placeholder'>>({});
   
-  // Phase 3: Children cache - cache renderItem results to prevent element recreation
-  // Key: `${index}:${item.id}` (or `${index}:${item}` if no id) to handle item updates
-  const childrenCacheRef = useRef(new Map<string, React.ReactElement>());
-  
-  // Clear cache when data or renderItem changes to ensure fresh renders
-  useEffect(() => {
-    childrenCacheRef.current.clear();
-  }, [data, renderItem]);
+  // Cache for per-index getItemSize results (ensures stable references for React.memo)
+  const estimatedSizeCacheRef = useRef(new Map<number, {width: number, height: number}>());
   
   // Instrumentation: Track activation flips per index (only if enabled)
   const activationFlipCounts = SCV_JS_FLICKER_DEBUG 
@@ -180,12 +215,16 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   useEffect(() => {
     setRenderedIndices([]);
     setActivationStates({});
-    // Phase 3: Clear children cache when data length changes
-    childrenCacheRef.current.clear();
+    estimatedSizeCacheRef.current.clear(); // Clear size cache when data changes
     if (SCV_JS_FLICKER_DEBUG && activationFlipCounts) {
       activationFlipCounts.current.clear();
     }
-  }, [data.length]);
+  }, [data]); // Changed from data.length to data reference
+  
+  // Clear size cache when getItemSize prop changes
+  useEffect(() => {
+    estimatedSizeCacheRef.current.clear();
+  }, [getItemSize]);
   
   // Instrumentation: Track render causes (only if enabled)
   useEffect(() => {
@@ -283,7 +322,8 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
         }
         
         // Contents changed, log and return new array
-        const prevStr = prev.sort((a, b) => a - b).join(',');
+        // Fix: Use spread operator to avoid mutating prev array
+        const prevStr = [...prev].sort((a, b) => a - b).join(',');
         const resultStr = result.join(',');
         SCVJSLog(`renderedIndices changed: [${prevStr}] -> [${resultStr}]`);
         return result;
@@ -340,74 +380,59 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   }, [onRequestItems]);
   
   // Helper to get estimated size for an index
+  // CRITICAL: Must return stable object references for React.memo to work
+  // Caches per-index results from getItemSize function
   const getEstimatedItemSize = useCallback((index: number): {width: number, height: number} => {
-    // FlatList default: 50x50 if nothing provided
-    const flatListDefault = { width: 50, height: 50 };
-    
-    if (!estimatedItemSize) {
-      return flatListDefault;
+    // Check per-index cache first
+    if (estimatedSizeCacheRef.current.has(index)) {
+      return estimatedSizeCacheRef.current.get(index)!;
     }
     
-    // If it's a function, call it with item and index
-    if (typeof estimatedItemSize === 'function') {
-      if (index >= 0 && index < data.length) {
-        return estimatedItemSize(data[index], index);
+    // Try per-index sizing function first
+    if (getItemSize && index >= 0 && index < data.length) {
+      const perIndexSize = getItemSize(data[index], index);
+      if (perIndexSize) {
+        // Cache per-index result to ensure stable reference
+        estimatedSizeCacheRef.current.set(index, perIndexSize);
+        return perIndexSize;
       }
-      return flatListDefault;
     }
     
-    // If it's an object, use it directly
-    return estimatedItemSize;
-  }, [estimatedItemSize, data]);
+    // Fall back to defaultItemSize (stable from props) or internal default
+    return defaultItemSize ?? FLAT_LIST_DEFAULT_SIZE;
+  }, [getItemSize, defaultItemSize, data]);
 
-  // Only render items whose indices are in renderedIndices
-  // Use SmartCollectionItemWrapper with activationState
-  // IMPORTANT: Only call renderItem for active indices to avoid creating component trees for placeholders
-  // Phase 3: Memoize with children cache to prevent element recreation when only activationStates change
+  // Render items using keyExtractor for stable identity
+  // React.memo on SmartCollectionItemWrapper will prevent re-renders when props haven't changed
   const itemsToRender = useMemo(() => {
     return renderedIndices
       .filter(index => index >= 0 && index < data.length)
       .map(index => {
+        const item = data[index];
+        const key = keyExtractor(item, index); // Use keyExtractor for stable identity
         const activationState = activationStates[index] || 'placeholder';
         
-        // Phase 3: Use children cache to reuse element references for unchanged items
-        let item: React.ReactElement | null = null;
-        if (activationState === 'active') {
-          const dataItem = data[index];
-          // Cache key: index + item.id (or item reference if no id) to handle item updates
-          // This ensures cache is invalidated when item data changes
-          const cacheKey = `${index}:${dataItem?.id ?? dataItem}`;
-          
-          // Check cache first
-          if (!childrenCacheRef.current.has(cacheKey)) {
-            // Cache miss: create new element and cache it
-            const newElement = renderItem({ item: dataItem, index });
-            childrenCacheRef.current.set(cacheKey, newElement);
-            item = newElement;
-          } else {
-            // Cache hit: reuse existing element reference
-            item = childrenCacheRef.current.get(cacheKey)!;
-          }
-        } else {
-          // Placeholder: no children needed, SmartCollectionItemWrapper will render placeholder
-          // Optional: could cache placeholder elements too, but not necessary
-        }
+        // Only call renderItem for active items
+        // React.memo on consumer's row component should handle optimization
+        const children = activationState === 'active' 
+          ? renderItem({ item, index })
+          : null;
         
         // Get estimated size for this index (for placeholder sizing)
         const itemEstimatedSize = getEstimatedItemSize(index);
         
         return (
           <SmartCollectionItemWrapper
-            key={index}
+            key={key} // Use keyExtractor result, NOT index
             index={index}
             activationState={activationState}
-            estimatedItemSize={itemEstimatedSize}
+            estimatedSize={itemEstimatedSize}
           >
-            {item}
+            {children}
           </SmartCollectionItemWrapper>
         );
       });
-  }, [renderedIndices, activationStates, data, renderItem, getEstimatedItemSize]);
+  }, [renderedIndices, activationStates, data, keyExtractor, renderItem, getEstimatedItemSize]);
   
   // Log summary of what's being rendered
   useEffect(() => {
@@ -425,6 +450,18 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
     }
   }, [itemsToRender.length, renderedIndices, activationStates]);
   
+  // Convert getItemSize to object for native (native only accepts object)
+  // Use first item's size or defaultItemSize as representative value
+  const nativeDefaultItemSize = useMemo(() => {
+    if (getItemSize && data.length > 0) {
+      const firstItemSize = getItemSize(data[0], 0);
+      if (firstItemSize) {
+        return firstItemSize;
+      }
+    }
+    return defaultItemSize ?? FLAT_LIST_DEFAULT_SIZE;
+  }, [getItemSize, defaultItemSize, data]);
+  
   const nativeProps: SmartCollectionViewNativeProps = {
     totalItemCount: data.length,
     initialNumToRender,
@@ -438,7 +475,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
     ...(initialShadowBufferMultiplier !== undefined && { initialShadowBufferMultiplier }),
     ...(visibleRangeScrollThreshold !== undefined && { visibleRangeScrollThreshold }),
     horizontal,
-    estimatedItemSize,
+    defaultItemSize: nativeDefaultItemSize,
     onRequestItems: handleRequestItems,
     onUpdateIndices: handleUpdateIndices,
     onVisibleRangeChange,

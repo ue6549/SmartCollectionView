@@ -97,7 +97,7 @@
     _visibleRangeScrollThreshold = 20.0; // Default: 20px threshold for visibleRange cache invalidation
     _hasScrolled = NO;
     _horizontal = YES;
-    _estimatedItemSize = CGSizeMake(100, 80);
+    _defaultItemSize = CGSizeMake(100, 80);
     _totalItemCount = 0;
     _needsFullRecompute = YES;
     _mountedCount = 0;
@@ -489,8 +489,8 @@
         SCVLog(@"sizeForItemAtIndex %ld: using metadata size %@", (long)index, NSStringFromCGSize(metadataSize));
         return metadataSize;
     }
-    SCVLog(@"sizeForItemAtIndex %ld: using estimated size %@", (long)index, NSStringFromCGSize(_estimatedItemSize));
-    return _estimatedItemSize;
+    SCVLog(@"sizeForItemAtIndex %ld: using estimated size %@", (long)index, NSStringFromCGSize(_defaultItemSize));
+    return _defaultItemSize;
 }
 
 - (UIView *)viewForItemAtIndex:(NSInteger)index
@@ -612,8 +612,8 @@
                                                               isHorizontal:_horizontal];
     
     // Fallback to estimated height if both are 0
-    if (maxHeight == 0 && _estimatedItemSize.height > 0) {
-        maxHeight = _estimatedItemSize.height;
+    if (maxHeight == 0 && _defaultItemSize.height > 0) {
+        maxHeight = _defaultItemSize.height;
     }
     
     // Perform layout recompute using layout provider
@@ -622,7 +622,7 @@
                                               sizeProvider:sizeProvider
                                                 layoutCache:self.layoutCache
                                           cumulativeOffsets:_cumulativeOffsets
-                                             estimatedSize:_estimatedItemSize
+                                             estimatedSize:_defaultItemSize
                                              currentHeight:currentHeight
                                             isHorizontal:_horizontal];
     
@@ -630,7 +630,7 @@
     CGSize newContentSize = [_layoutProvider contentSizeFromCumulativeOffsets:_cumulativeOffsets
                                                                         height:maxHeight
                                                                     itemCount:itemCount
-                                                                 estimatedSize:_estimatedItemSize
+                                                                 estimatedSize:_defaultItemSize
                                                                  isHorizontal:_horizontal];
     
     // Step 5: Content size thresholding - only update if delta > 1px
@@ -689,7 +689,7 @@
     
     // If frame is zero, use estimated size
     if (size.width == 0 || size.height == 0) {
-        size = _estimatedItemSize;
+        size = _defaultItemSize;
     }
     
     return size;
@@ -844,8 +844,8 @@
                         if (!spec) {
                             // Create a temporary spec using estimated size
                             // This will be updated when layout runs
-                            CGFloat estimatedWidth = _estimatedItemSize.width > 0 ? _estimatedItemSize.width : 173.2;
-                            CGFloat estimatedHeight = _estimatedItemSize.height > 0 ? _estimatedItemSize.height : 200;
+                            CGFloat estimatedWidth = _defaultItemSize.width > 0 ? _defaultItemSize.width : 173.2;
+                            CGFloat estimatedHeight = _defaultItemSize.height > 0 ? _defaultItemSize.height : 200;
                             
                             // Calculate position for items BEFORE mount range
                             // Use the first item in mount range as reference and work backwards
@@ -892,8 +892,8 @@
                         if (!spec) {
                             // Create a temporary spec using estimated size
                             // This will be updated when layout runs
-                            CGFloat estimatedWidth = _estimatedItemSize.width > 0 ? _estimatedItemSize.width : 173.2;
-                            CGFloat estimatedHeight = _estimatedItemSize.height > 0 ? _estimatedItemSize.height : 200;
+                            CGFloat estimatedWidth = _defaultItemSize.width > 0 ? _defaultItemSize.width : 173.2;
+                            CGFloat estimatedHeight = _defaultItemSize.height > 0 ? _defaultItemSize.height : 200;
                             
                             // Calculate position based on previous item's spec or estimate
                             CGFloat xOffset = 0;
@@ -1409,7 +1409,7 @@
     CGSize newContentSize = [_layoutProvider contentSizeFromCumulativeOffsets:_cumulativeOffsets
                                                                         height:height
                                                                     itemCount:count
-                                                                 estimatedSize:_estimatedItemSize
+                                                                 estimatedSize:_defaultItemSize
                                                                  isHorizontal:_horizontal];
     
     // Step 5: Content size thresholding - only update if delta > 1px
@@ -1464,7 +1464,7 @@
     while (newOffsets.count < itemCount) {
         // Extend with estimated offsets
         CGFloat lastOffset = newOffsets.count > 0 ? [newOffsets.lastObject doubleValue] : 0;
-        CGFloat estimatedSize = _horizontal ? _estimatedItemSize.width : _estimatedItemSize.height;
+        CGFloat estimatedSize = _horizontal ? _defaultItemSize.width : _defaultItemSize.height;
         [newOffsets addObject:@(lastOffset + estimatedSize)];
     }
     
@@ -1503,7 +1503,7 @@
             // Extend array if needed
             while (newOffsets.count <= index) {
                 CGFloat prevOffset = newOffsets.count > 0 ? [newOffsets.lastObject doubleValue] : 0;
-                CGFloat estimatedSize = _horizontal ? _estimatedItemSize.width : _estimatedItemSize.height;
+                CGFloat estimatedSize = _horizontal ? _defaultItemSize.width : _defaultItemSize.height;
                 [newOffsets addObject:@(prevOffset + estimatedSize)];
             }
             newOffsets[index] = @(offset);
@@ -1519,7 +1519,7 @@
             } else {
                 // Use estimated size if no spec
                 CGFloat prevOffset = [newOffsets[i - 1] doubleValue];
-                CGFloat estimatedSize = _horizontal ? _estimatedItemSize.width : _estimatedItemSize.height;
+                CGFloat estimatedSize = _horizontal ? _defaultItemSize.width : _defaultItemSize.height;
                 newOffsets[i] = @(prevOffset + estimatedSize);
             }
         }
@@ -1703,8 +1703,8 @@
                         if (!spec) {
                             // Create a temporary spec using estimated size
                             // This will be updated when layout runs
-                            CGFloat estimatedWidth = _estimatedItemSize.width > 0 ? _estimatedItemSize.width : 173.2;
-                            CGFloat estimatedHeight = _estimatedItemSize.height > 0 ? _estimatedItemSize.height : 200;
+                            CGFloat estimatedWidth = _defaultItemSize.width > 0 ? _defaultItemSize.width : 173.2;
+                            CGFloat estimatedHeight = _defaultItemSize.height > 0 ? _defaultItemSize.height : 200;
                             
                             // Calculate position for items BEFORE mount range
                             // Use the first item in mount range as reference and work backwards
@@ -1753,8 +1753,8 @@
                         if (!spec) {
                             // Create a temporary spec using estimated size
                             // This will be updated when layout runs
-                            CGFloat estimatedWidth = _estimatedItemSize.width > 0 ? _estimatedItemSize.width : 173.2;
-                            CGFloat estimatedHeight = _estimatedItemSize.height > 0 ? _estimatedItemSize.height : 200;
+                            CGFloat estimatedWidth = _defaultItemSize.width > 0 ? _defaultItemSize.width : 173.2;
+                            CGFloat estimatedHeight = _defaultItemSize.height > 0 ? _defaultItemSize.height : 200;
                             
                             // Calculate position based on previous item's spec or estimate
                             CGFloat xOffset = 0;
@@ -1827,13 +1827,13 @@
     [self recomputeLayout];
 }
 
-- (void)setEstimatedItemSize:(CGSize)estimatedItemSize
+- (void)setDefaultItemSize:(CGSize)defaultItemSize
 {
-    if (CGSizeEqualToSize(_estimatedItemSize, estimatedItemSize)) {
+    if (CGSizeEqualToSize(_defaultItemSize, defaultItemSize)) {
         return;
     }
     
-    _estimatedItemSize = estimatedItemSize;
+    _defaultItemSize = defaultItemSize;
     
     // Sync to shadow view for measureFunc
     [self syncPropsToShadowView];
@@ -1936,7 +1936,7 @@
     // This method can be called to force sync if needed, but for now we'll rely on
     // the shadow view's default values and props being set directly via the manager
     // TODO: Implement proper prop sync from view to shadow view if needed
-    // For now, shadow view defaults to horizontal=YES and uses estimatedItemSize from init
+    // For now, shadow view defaults to horizontal=YES and uses defaultItemSize from init
     
     if (!self.reactTag) {
         return;

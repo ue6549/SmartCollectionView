@@ -36,12 +36,13 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
           <SmartCollectionView
             data={products}
             renderItem={renderProductCard}
+            keyExtractor={(item) => item.id} // Required: stable identity for items
             horizontal
             initialNumToRender={4}
             maxToRenderPerBatch={3}
             overscanCount={1}
             overscanLength={2}
-            estimatedItemSize={{width: screenWidth * 0.4 + 16, height: 200}}
+            defaultItemSize={{width: screenWidth * 0.4 + 16, height: 200}}
           />
         </View>
       </View>

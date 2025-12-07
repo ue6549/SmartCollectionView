@@ -31,7 +31,7 @@
         _localDataVersion = 0;
         _currentMaxHeight = 0;
         _horizontal = YES;
-        _estimatedItemSize = CGSizeMake(100, 80);
+        _defaultItemSize = CGSizeMake(100, 80);
         _metadataPool = [NSMutableDictionary dictionary];
         
         // Note: Cannot use measureFunc because Yoga doesn't allow nodes with
@@ -159,12 +159,12 @@
         if (self.superview) {
             [self.superview dirtyLayout];
         }
-    } else if (currentHeight == 0 && newMaxHeight == 0 && _estimatedItemSize.height > 0) {
+    } else if (currentHeight == 0 && newMaxHeight == 0 && _defaultItemSize.height > 0) {
         // Use estimated height if no children yet
-        SCVShadowLog(@"Using estimated height: %.2f", _estimatedItemSize.height);
-        YGValue heightValue = {_estimatedItemSize.height, YGUnitPoint};
+        SCVShadowLog(@"Using estimated height: %.2f", _defaultItemSize.height);
+        YGValue heightValue = {_defaultItemSize.height, YGUnitPoint};
         self.height = heightValue;
-        _currentMaxHeight = _estimatedItemSize.height;
+        _currentMaxHeight = _defaultItemSize.height;
         
         // Mark ourselves as dirty
         [self dirtyLayout];
@@ -340,8 +340,8 @@
     }
     
     // Fallback to estimated size if no children or all have zero height
-    if (maxHeight == 0 && _estimatedItemSize.height > 0) {
-        maxHeight = _estimatedItemSize.height;
+    if (maxHeight == 0 && _defaultItemSize.height > 0) {
+        maxHeight = _defaultItemSize.height;
         SCVShadowLog(@"Using estimated height fallback: %.2f", maxHeight);
     }
     

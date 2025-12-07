@@ -106,7 +106,7 @@ static const NSTimeInterval kDefaultRangeThrottleMs = 120.0;    // coarse update
 
 - (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
         activationMapDelta:(NSDictionary<NSNumber *, NSString *> *)activationMapDelta
-               bufferRange:(NSRange)bufferRange
+              bufferRange:(NSRange)bufferRange
              overscanRange:(NSRange)overscanRange
                    batchId:(NSInteger)batchId
 {

@@ -11,7 +11,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Layout configuration (set from native view props)
 @property (nonatomic, assign) BOOL horizontal;
-@property (nonatomic, assign) CGSize estimatedItemSize;
+@property (nonatomic, assign) CGSize defaultItemSize;
 
 // Public method to get local data snapshot
 - (SmartCollectionViewLocalData *)localDataSnapshot;

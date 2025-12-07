@@ -22,12 +22,12 @@ export const SmartCollectionItemWrapper = memo(function SmartCollectionItemWrapp
   index, 
   activationState, 
   children,
-  estimatedItemSize
+  estimatedSize
 }: {
   index: number;
   activationState: 'active' | 'placeholder';
   children?: React.ReactNode;
-  estimatedItemSize: { width: number; height: number };
+  estimatedSize: { width: number; height: number };
 }) {
   const willRenderChildren = activationState === 'active';
   
@@ -37,7 +37,7 @@ export const SmartCollectionItemWrapper = memo(function SmartCollectionItemWrapp
   // Placeholder component with visible background, gradient effect, and spinner
   // Using multiple layers to create a subtle gradient effect without external dependencies
   const placeholderContent = (
-    <View style={[styles.placeholderContainer, { width: estimatedItemSize.width, height: estimatedItemSize.height }]}>
+    <View style={[styles.placeholderContainer, { width: estimatedSize.width, height: estimatedSize.height }]}>
       {/* Base background */}
       <View style={styles.placeholderBackground} />
       {/* Gradient effect using overlay layers */}
@@ -62,8 +62,8 @@ export const SmartCollectionItemWrapper = memo(function SmartCollectionItemWrapp
   return (
     prevProps.index === nextProps.index &&
     prevProps.activationState === nextProps.activationState &&
-    prevProps.estimatedItemSize.width === nextProps.estimatedItemSize.width &&
-    prevProps.estimatedItemSize.height === nextProps.estimatedItemSize.height &&
+    prevProps.estimatedSize.width === nextProps.estimatedSize.width &&
+    prevProps.estimatedSize.height === nextProps.estimatedSize.height &&
     prevProps.children === nextProps.children
   );
 });

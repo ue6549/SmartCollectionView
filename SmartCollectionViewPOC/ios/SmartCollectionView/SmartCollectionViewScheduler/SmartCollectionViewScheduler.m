@@ -285,8 +285,8 @@
                 NSInteger mid = (intersectLeft + intersectRight) / 2;
                 CGFloat itemStart = [self.cumulativeOffsets[mid] doubleValue];
                 CGSize itemSize = [self.owner sizeForItemAtIndex:mid];
-                // Check if size is estimated (compare with estimatedItemSize)
-                CGSize estimatedSize = self.owner.estimatedItemSize;
+                // Check if size is estimated (compare with defaultItemSize)
+                CGSize estimatedSize = self.owner.defaultItemSize;
                 BOOL isEstimated = CGSizeEqualToSize(itemSize, estimatedSize);
                 if (isEstimated) {
                     estimatedCount++;
@@ -386,7 +386,7 @@
     
     // Log sample sizes for items in the range to see if estimated vs actual
     if (result.length > 0 && result.length <= 20) {
-        CGSize estimatedSize = self.owner.estimatedItemSize;
+        CGSize estimatedSize = self.owner.defaultItemSize;
         NSMutableString *sizeInfo = [NSMutableString stringWithString:@"   Size sample: "];
         NSInteger sampleCount = MIN(5, result.length);
         for (NSInteger i = 0; i < sampleCount; i++) {
@@ -467,7 +467,7 @@
     // Viewport is known: apply overscan buffer
     NSInteger bufferCount = self.overscanCount;
     if (self.overscanLength > 0) {
-        CGFloat averageItemLength = self.isHorizontal ? self.owner.estimatedItemSize.width : self.owner.estimatedItemSize.height;
+        CGFloat averageItemLength = self.isHorizontal ? self.owner.defaultItemSize.width : self.owner.defaultItemSize.height;
         if (averageItemLength > 0) {
             NSInteger computed = (NSInteger)(self.overscanLength * viewportLength / averageItemLength);
             bufferCount = MAX(bufferCount, MIN(computed, 100));
