@@ -7,6 +7,9 @@
 #import "SmartCollectionViewEventBus.h"
 #import "SmartCollectionViewLogging.h"
 
+// Demote-only hysteresis margin (in items). Set to 0 to disable.
+static const NSInteger kHysteresisMarginItems = 2;
+
 @interface SmartCollectionViewScheduler ()
 
 @property (nonatomic, weak, readwrite) SmartCollectionView *owner;
@@ -237,7 +240,7 @@
         NSInteger length = MIN(self.initialNumToRender, itemCount);
         return NSMakeRange(0, length);
     }
-    
+
     NSInteger startIndex = 0;
     NSInteger endIndex = itemCount;
 
@@ -642,18 +645,35 @@
     NSMutableArray<NSNumber *> *needed = [NSMutableArray array];
     NSInteger bufferUpperBound = MIN(self.totalItemCount, NSMaxRange(bufferRange));
     
-    // Simple activation logic: active if in overscan range, placeholder otherwise
+    // Sticky activation with demote-only hysteresis:
+    // Active if: visible OR in overscan OR (in margin AND was previously active)
+    NSInteger overscanStart = overscanRange.location;
+    NSInteger overscanEnd = NSMaxRange(overscanRange) - 1;
+    NSInteger marginStart = MAX(0, overscanStart - kHysteresisMarginItems);
+    NSInteger marginEnd = MIN(self.totalItemCount - 1, overscanEnd + kHysteresisMarginItems);
+    
     for (NSInteger i = bufferRange.location; i < bufferUpperBound; i++) {
         NSNumber *num = @(i);
+        NSString *oldState = _lastEmittedActivationMap[num];
+        BOOL wasActive = [oldState isEqualToString:@"active"];
         
-        // Determine activation state: active if in overscan range
-        BOOL shouldBeActive = NSLocationInRange(i, overscanRange);
+        BOOL isVisible = NSLocationInRange(i, visibleRange);
+        BOOL inOverscan = NSLocationInRange(i, overscanRange);
+        BOOL inMargin = (kHysteresisMarginItems > 0) &&
+                        ((i >= marginStart && i < overscanStart) ||
+                         (i > overscanEnd && i <= marginEnd));
         
-        if (shouldBeActive) {
-            activationMap[num] = @"active";
-        } else {
-            activationMap[num] = @"placeholder";
+        BOOL targetActive = NO;
+        if (isVisible || inOverscan) {
+            targetActive = YES; // safety + promotion
+        } else if (inMargin && wasActive) {
+            targetActive = YES; // sticky hysteresis
+            SCVFlickerLog(@"🧲 Hysteresis: index %ld kept active (in margin [%ld-%ld] or [%ld-%ld])", 
+                          (long)i, (long)marginStart, (long)overscanStart - 1, 
+                          (long)overscanEnd + 1, (long)marginEnd);
         }
+        
+        activationMap[num] = targetActive ? @"active" : @"placeholder";
         
         // Check if this index needs to be requested (not yet rendered)
         BOOL notRendered = ![self.renderedIndices containsObject:num] && ![self.owner hasRenderedItemAtIndex:i];
@@ -725,7 +745,7 @@
                 if (wasInPreviousBuffer) {
                     if (!isInCurrentBuffer) {
                         // Exited buffer completely → remove (unmount wrapper, clear cache)
-                        [indicesToRemove addObject:@(i)];
+                    [indicesToRemove addObject:@(i)];
                     } else if (wasInPreviousOverscan && !isInCurrentOverscan) {
                         // Exited overscan but still in buffer → demote (preserve layout cache, wrapper stays)
                         // Note: Activation state change ('active' → 'placeholder') is handled by JS via activationMapDelta
@@ -785,13 +805,13 @@
                     // Include if value changed or is new (oldValue is nil for new indices)
                     if (oldValue == nil || ![newValue isEqualToString:oldValue]) {
                         activationMapDelta[idx] = newValue;
-                    }
                 }
+            }
             } else {
                 // First emission - all indices are "new"
                 [activationMapDelta addEntriesFromDictionary:activationMap];
-            }
-            
+        }
+        
             // Increment batch ID (monotonic)
             _batchId++;
             

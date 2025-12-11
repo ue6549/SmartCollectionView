@@ -628,10 +628,10 @@
     
     // Calculate content size using layout provider
     CGSize newContentSize = [_layoutProvider contentSizeFromCumulativeOffsets:_cumulativeOffsets
-                                                                        height:maxHeight
-                                                                    itemCount:itemCount
+                                                                height:maxHeight
+                                                            itemCount:itemCount
                                                                  estimatedSize:_defaultItemSize
-                                                                 isHorizontal:_horizontal];
+                                                         isHorizontal:_horizontal];
     
     // Step 5: Content size thresholding - only update if delta > 1px
     const CGFloat kContentSizeTolerance = 1.0;
@@ -641,8 +641,8 @@
     
     if (contentSizeChanged || CGSizeEqualToSize(currentContentSize, CGSizeZero)) {
         _contentSize = newContentSize;
-        _scrollView.contentSize = _contentSize;
-        _containerView.frame = CGRectMake(0, 0, _contentSize.width, _contentSize.height);
+    _scrollView.contentSize = _contentSize;
+    _containerView.frame = CGRectMake(0, 0, _contentSize.width, _contentSize.height);
         SCVLog(@"Updated scrollView.contentSize %@ (was %@)", NSStringFromCGSize(_contentSize), NSStringFromCGSize(currentContentSize));
     } else {
         // Content size didn't change significantly - keep existing
@@ -1339,20 +1339,20 @@
         if (self.scheduler.pendingBatchIndices.count > 0) {
             [self.scheduler handleScrollDuringBatch];
         } else {
-            [self.scheduler requestItemsIfNeeded];
+    [self.scheduler requestItemsIfNeeded];
         }
-        
-        // PERFORMANCE: Debounce updateVisibleItems - cancel previous timer, schedule new one
-        // This prevents flickering from multiple updates when scrolling stops
-        [self.updateVisibleItemsTimer invalidate];
-        self.updateVisibleItemsTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 // 50ms debounce
-                                                                        target:self
-                                                                      selector:@selector(updateVisibleItems)
-                                                                      userInfo:nil
-                                                                       repeats:NO];
+    
+    // PERFORMANCE: Debounce updateVisibleItems - cancel previous timer, schedule new one
+    // This prevents flickering from multiple updates when scrolling stops
+    [self.updateVisibleItemsTimer invalidate];
+    self.updateVisibleItemsTimer = [NSTimer scheduledTimerWithTimeInterval:0.05 // 50ms debounce
+                                                                    target:self
+                                                                  selector:@selector(updateVisibleItems)
+                                                                  userInfo:nil
+                                                                   repeats:NO];
 
-        NSRange visibleRange = [self.scheduler visibleRange];
-        [self.eventBus emitVisibleRange:visibleRange];
+    NSRange visibleRange = [self.scheduler visibleRange];
+    [self.eventBus emitVisibleRange:visibleRange];
     } else {
         // During overscroll, cancel any pending updates to prevent scroll position reset
         [self.updateVisibleItemsTimer invalidate];
@@ -1407,10 +1407,10 @@
     }
     
     CGSize newContentSize = [_layoutProvider contentSizeFromCumulativeOffsets:_cumulativeOffsets
-                                                                        height:height
-                                                                    itemCount:count
+                                                                height:height
+                                                            itemCount:count
                                                                  estimatedSize:_defaultItemSize
-                                                                 isHorizontal:_horizontal];
+                                                         isHorizontal:_horizontal];
     
     // Step 5: Content size thresholding - only update if delta > 1px
     const CGFloat kContentSizeTolerance = 1.0;
@@ -2001,22 +2001,22 @@
     // This prevents the NSInternalInconsistencyException crash
     dispatch_async(shadowQueue, ^{
         // Now we're on the shadow queue, safe to call addUIBlock:
-        [uiManager addUIBlock:^(__unused RCTUIManager *manager, NSDictionary<NSNumber *, UIView *> *viewRegistry) {
+    [uiManager addUIBlock:^(__unused RCTUIManager *manager, NSDictionary<NSNumber *, UIView *> *viewRegistry) {
             RCTShadowView *shadowView = [manager shadowViewForReactTag:reactTag];
-            if (!shadowView) {
-                return;
-            }
-            
-            // Check if this is a SmartCollectionItemShadowView
-            if ([shadowView isKindOfClass:[SmartCollectionItemShadowView class]]) {
-                SmartCollectionItemShadowView *itemShadowView = (SmartCollectionItemShadowView *)shadowView;
-                // Set frame properties on shadow view
-                // These will update Yoga layout to match native frame
+        if (!shadowView) {
+            return;
+        }
+        
+        // Check if this is a SmartCollectionItemShadowView
+        if ([shadowView isKindOfClass:[SmartCollectionItemShadowView class]]) {
+            SmartCollectionItemShadowView *itemShadowView = (SmartCollectionItemShadowView *)shadowView;
+            // Set frame properties on shadow view
+            // These will update Yoga layout to match native frame
                 itemShadowView.frameLeft = frameLeft;
                 itemShadowView.frameTop = frameTop;
                 itemShadowView.frameWidth = frameWidth;
                 itemShadowView.frameHeight = frameHeight;
-                
+            
                 SCVLog(@"✅ Synced frame to shadow view for item %@: %@", reactTag, NSStringFromCGRect(frame));
             }
         }];
@@ -2053,7 +2053,7 @@
     // Check for zero/negative frames
     if (frame.size.width <= 0 || frame.size.height <= 0 || frame.origin.x < 0 || frame.origin.y < 0) {
         SCVFlickerLog(@"Index %ld: Invalid frame %@", (long)index, NSStringFromCGRect(frame));
-    }
+        }
 }
 
 - (void)trackContentSizeChange
@@ -2071,7 +2071,7 @@
             // Keep only last 10 changes
             if (_contentSizeChangeTimestamps.count > 10) {
                 [_contentSizeChangeTimestamps removeObjectAtIndex:0];
-            }
+}
             
             // Check frequency
             if (_contentSizeChangeTimestamps.count >= 5) {

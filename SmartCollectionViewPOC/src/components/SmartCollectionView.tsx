@@ -4,9 +4,9 @@ import { SmartCollectionItemWrapper } from './SmartCollectionItemWrapper';
 
 // JS Debug logging - separate from native logs
 const SCV_JS_DEBUG = false; // Enable JS debug logs
-const SCV_JS_FLICKER_DEBUG = true; // Enable flicker diagnostics
-const SCV_JS_RENDER_DEBUG = true; // Enable render tracking
-const SCV_JS_STATE_DEBUG = true; // Enable state change tracking
+const SCV_JS_FLICKER_DEBUG = false; // Enable flicker diagnostics
+const SCV_JS_RENDER_DEBUG = false; // Enable render tracking
+const SCV_JS_STATE_DEBUG = false; // Enable state change tracking
 
 const SCVJSLog = (message: string, ...args: any[]) => {
   if (SCV_JS_DEBUG) {

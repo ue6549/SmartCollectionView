@@ -12,15 +12,15 @@
 #define SCV_LOG_MANAGER 0        // Manager logs
 #define SCV_LOG_SHADOW 0         // Shadow view logs
 #define SCV_LOG_REUSE_POOL 0     // Reuse pool logs
-#define SCV_LOG_DEBUG_MEMORY 1   // Memory leak debugging logs (enabled for cache debugging)
+#define SCV_LOG_DEBUG_MEMORY 0   // Memory leak debugging logs
 
-// Flicker diagnosis log types - ENABLED for instrumentation
-#define SCV_LOG_FLICKER 1        // Flicker-specific diagnostics
-#define SCV_LOG_RENDER 1         // Render/re-render tracking
-#define SCV_LOG_FRAME 1          // Frame update tracking
-#define SCV_LOG_STATE 1          // State change tracking
-#define SCV_LOG_PERF 1           // Performance markers
-#define SCV_LOG_VISIBLE_RANGE 1  // VisibleRange calculation debugging
+// Flicker diagnosis log types - DISABLED for profiling
+#define SCV_LOG_FLICKER 0        // Flicker-specific diagnostics
+#define SCV_LOG_RENDER 0         // Render/re-render tracking
+#define SCV_LOG_FRAME 0          // Frame update tracking
+#define SCV_LOG_STATE 0          // State change tracking
+#define SCV_LOG_PERF 0           // Performance markers
+#define SCV_LOG_VISIBLE_RANGE 0  // VisibleRange calculation debugging
 
 #ifdef DEBUG
     // General SCV logs
