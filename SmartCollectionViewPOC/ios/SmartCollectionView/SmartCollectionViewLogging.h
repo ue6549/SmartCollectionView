@@ -22,6 +22,9 @@
 #define SCV_LOG_PERF 0           // Performance markers
 #define SCV_LOG_VISIBLE_RANGE 0  // VisibleRange calculation debugging
 
+// Investigation: View hierarchy changes - tracks when views lose superview
+#define SCV_LOG_HIERARCHY 1      // Track insertReactSubview, removeReactSubview, superview changes
+
 #ifdef DEBUG
     // General SCV logs
     #if SCV_LOG_GENERAL
@@ -99,6 +102,13 @@
     #else
         #define SCVVisibleRangeLog(fmt, ...)
     #endif
+    
+    // View hierarchy investigation logs
+    #if SCV_LOG_HIERARCHY
+        #define SCVHierarchyLog(fmt, ...) NSLog(@"[SCVHierarchy] " fmt, ##__VA_ARGS__)
+    #else
+        #define SCVHierarchyLog(fmt, ...)
+    #endif
 #else
     // Release builds - all logs disabled
     #define SCVLog(fmt, ...)
@@ -112,5 +122,6 @@
     #define SCVStateLog(fmt, ...)
     #define SCVPerfLog(fmt, ...)
     #define SCVVisibleRangeLog(fmt, ...)
+    #define SCVHierarchyLog(fmt, ...)
 #endif
 

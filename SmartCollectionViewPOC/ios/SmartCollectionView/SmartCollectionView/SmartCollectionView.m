@@ -201,6 +201,36 @@
     }
 }
 
+// INVESTIGATION: Track when views are removed from hierarchy
+- (void)willRemoveSubview:(UIView *)subview
+{
+    [super willRemoveSubview:subview];
+    
+    // Only log SmartCollectionItem removals
+    if ([subview isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *item = (SmartCollectionItem *)subview;
+        NSInteger dataIndex = item.index;
+        BOOL wasInMountedIndices = [_mountedIndices containsObject:@(dataIndex)];
+        BOOL wasInContainerView = (item.superview == _containerView);
+        
+        SCVHierarchyLog(@"🚨 willRemoveSubview: SmartCollectionItem index=%ld, reactTag=%@, wasInMountedIndices=%@, wasInContainerView=%@, currentSuperview=%@",
+                        (long)dataIndex, item.reactTag,
+                        wasInMountedIndices ? @"YES" : @"NO",
+                        wasInContainerView ? @"YES" : @"NO",
+                        item.superview ? NSStringFromClass([item.superview class]) : @"nil");
+        
+        // Log stack trace if this is unexpected (item was in mountedIndices but being removed externally)
+        if (wasInMountedIndices && wasInContainerView) {
+            SCVHierarchyLog(@"⚠️ UNEXPECTED REMOVAL: Item %ld was in mountedIndices and containerView - React may be removing it", (long)dataIndex);
+            // Log abbreviated call stack
+            NSArray *symbols = [NSThread callStackSymbols];
+            if (symbols.count > 2) {
+                SCVHierarchyLog(@"   Call stack: %@", [symbols subarrayWithRange:NSMakeRange(1, MIN(5, symbols.count - 1))]);
+            }
+        }
+    }
+}
+
 - (void)layoutSubviews
 {
     [super layoutSubviews];
@@ -992,17 +1022,25 @@
     if (item.superview == nil) {
         // Item has no superview - safe to add directly
         SCVLog(@"Adding SmartCollectionItem directly to containerView (index %ld, no superview)", (long)index);
+        SCVHierarchyLog(@"📥 ADD to containerView: index=%ld, reactTag=%@, containerSubviews=%lu (before add)",
+                        (long)index, item.reactTag, (unsigned long)_containerView.subviews.count);
         [_containerView addSubview:item];
         SCVLog(@"ContainerView frame: %@, subviews count: %lu", NSStringFromCGRect(_containerView.frame), (unsigned long)_containerView.subviews.count);
+        SCVHierarchyLog(@"📥 ADD complete: index=%ld, containerSubviews=%lu (after add)",
+                        (long)index, (unsigned long)_containerView.subviews.count);
     } else if (item.superview != _containerView) {
         // Item has a superview but it's not _containerView
         // This might be React Native's temporary view hierarchy during reconciliation
         // Remove from old superview and add to containerView
         // This is safe because mountItemAtIndex is called when we explicitly want to mount an item
         SCVLog(@"Removing item from old superview: %@ (mountItemAtIndex)", NSStringFromClass([item.superview class]));
+        SCVHierarchyLog(@"📤 MOVE to containerView: index=%ld, reactTag=%@, oldSuperview=%@, containerSubviews=%lu (before)",
+                        (long)index, item.reactTag, NSStringFromClass([item.superview class]), (unsigned long)_containerView.subviews.count);
         [item removeFromSuperview];
         SCVLog(@"Adding SmartCollectionItem directly to containerView (index %ld)", (long)index);
         [_containerView addSubview:item];
+        SCVHierarchyLog(@"📤 MOVE complete: index=%ld, containerSubviews=%lu (after)",
+                        (long)index, (unsigned long)_containerView.subviews.count);
     }
     
     // Update frame if item is in containerView (always update position for mounted items)

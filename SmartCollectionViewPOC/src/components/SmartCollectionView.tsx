@@ -8,6 +8,7 @@ const SCV_JS_FLICKER_DEBUG = false; // Enable flicker diagnostics
 const SCV_JS_RENDER_DEBUG = false; // Enable render tracking
 const SCV_JS_STATE_DEBUG = false; // Enable state change tracking
 const SCV_JS_SEQ_DEBUG = false; // Enable sequence/ordering debug
+const SCV_JS_HIERARCHY_DEBUG = true; // Investigation: track state updates that may cause view hierarchy changes
 
 // Sticky eviction tuning (JS-side)
 const JS_EVICTION_DELAY_MS = 150; // time-based hysteresis before eviction
@@ -35,6 +36,12 @@ const SCVJSRenderLog = (message: string, ...args: any[]) => {
 const SCVJSStateLog = (message: string, ...args: any[]) => {
   if (SCV_JS_STATE_DEBUG) {
     console.log(`[SCVJS-State] ${message}`, ...args);
+  }
+};
+
+const SCVJSHierarchyLog = (message: string, ...args: any[]) => {
+  if (SCV_JS_HIERARCHY_DEBUG) {
+    console.log(`[SCVJS-Hierarchy] ${message}`, ...args);
   }
 };
 
@@ -399,13 +406,21 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
       .filter(i => i >= 0 && i < data.length)
       .sort((a, b) => a - b);
 
+    // INVESTIGATION: Log state update that will trigger React reconciliation
+    SCVJSHierarchyLog(`📤 State update starting: seq=${sequenceId}, reason=${reasonCode}, nextRendered=[${nextRendered.slice(0, 5).join(',')}${nextRendered.length > 5 ? '...' : ''}] (${nextRendered.length} items), deltaKeys=[${Object.keys(activationMapDelta).join(',')}]`);
+
     // BATCH STATE UPDATES: Use startTransition to batch both state updates together
     // This reduces renders by ~50% by combining both updates into a single render cycle
     startTransition(() => {
       setRenderedIndices(prev => {
         if (prev.length === nextRendered.length && prev.every((v, i) => v === nextRendered[i])) {
+          SCVJSHierarchyLog(`📥 renderedIndices: NO CHANGE (${prev.length} items)`);
           return prev;
         }
+        // Find what changed
+        const added = nextRendered.filter(i => !prev.includes(i));
+        const removed = prev.filter(i => !nextRendered.includes(i));
+        SCVJSHierarchyLog(`📥 renderedIndices: CHANGED - added=[${added.join(',')}], removed=[${removed.join(',')}], total: ${prev.length} -> ${nextRendered.length}`);
         if (SCV_JS_DEBUG) {
           const prevStr = [...prev].join(',');
           const nextStr = nextRendered.join(',');
@@ -441,10 +456,15 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
           const nextKeys = Object.keys(next).map(k => Number(k)).sort((a, b) => a - b);
           const finalActive = nextKeys.filter(idx => next[idx] === 'active');
           const finalPlaceholder = nextKeys.filter(idx => next[idx] === 'placeholder');
+          // Find activation changes
+          const flippedToActive = Object.entries(activationMapDelta).filter(([k, v]) => v === 'active' && prev[Number(k)] !== 'active').map(([k]) => k);
+          const flippedToPlaceholder = Object.entries(activationMapDelta).filter(([k, v]) => v === 'placeholder' && prev[Number(k)] !== 'placeholder').map(([k]) => k);
+          SCVJSHierarchyLog(`📥 activationStates: CHANGED - flipped to active=[${flippedToActive.join(',')}], flipped to placeholder=[${flippedToPlaceholder.join(',')}], total active=${finalActive.length}, placeholder=${finalPlaceholder.length}`);
           SCVJSLog(`activationStates changed: ${nextKeys.length} total (active: ${finalActive.length}, placeholder: ${finalPlaceholder.length})`);
           SCVJSStateLog(`activationStates update: ${nextKeys.length} indices, bufferRange=[${start}, ${end}]`);
           return next;
         }
+        SCVJSHierarchyLog(`📥 activationStates: NO CHANGE`);
         return prev; // No change, return previous to prevent re-render
       });
     });
