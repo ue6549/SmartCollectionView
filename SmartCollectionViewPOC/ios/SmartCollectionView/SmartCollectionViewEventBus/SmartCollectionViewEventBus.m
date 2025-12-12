@@ -109,6 +109,12 @@ static const NSTimeInterval kDefaultRangeThrottleMs = 120.0;    // coarse update
               bufferRange:(NSRange)bufferRange
              overscanRange:(NSRange)overscanRange
                    batchId:(NSInteger)batchId
+                sequenceId:(NSInteger)sequenceId
+                reasonCode:(NSString *)reasonCode
+              scrollOffset:(CGPoint)scrollOffset
+              viewportSize:(CGSize)viewportSize
+            scrollVelocity:(CGPoint)scrollVelocity
+              visibleRange:(NSRange)visibleRange
 {
     if (!self.owner.onUpdateIndices) {
         return;
@@ -125,7 +131,13 @@ static const NSTimeInterval kDefaultRangeThrottleMs = 120.0;    // coarse update
         @"activationMapDelta": jsActivationMapDelta,
         @"bufferRange": @[@(bufferRange.location), @(NSMaxRange(bufferRange) - 1)], // [start, end] inclusive
         @"overscanRange": @[@(overscanRange.location), @(NSMaxRange(overscanRange) - 1)], // [start, end] inclusive
-        @"batchId": @(batchId)
+        @"batchId": @(batchId),
+        @"sequenceId": @(sequenceId),
+        @"reasonCode": reasonCode ?: @"unknown",
+        @"scrollOffset": @{ @"x": @(scrollOffset.x), @"y": @(scrollOffset.y) },
+        @"viewportSize": @{ @"width": @(viewportSize.width), @"height": @(viewportSize.height) },
+        @"scrollVelocity": @{ @"x": @(scrollVelocity.x), @"y": @(scrollVelocity.y) },
+        @"visibleRange": @[@(visibleRange.location), @(NSMaxRange(visibleRange) - 1)]
     });
 }
 

@@ -25,6 +25,8 @@ static const NSInteger kHysteresisMarginItems = 2;
 @property (nonatomic, assign) NSRange previousOverscanRange; // Step 6: Track overscan range for demote logic
 @property (nonatomic, strong) NSDictionary<NSNumber *, NSString *> *lastEmittedActivationMap; // Track last emitted activation map for change detection
 @property (nonatomic, assign) NSInteger batchId; // Monotonic batch ID for ordering
+@property (nonatomic, assign) NSInteger rangeSequenceId; // Monotonic sequence for range emissions
+@property (nonatomic, copy) NSString *lastRangeReason; // Last emission reason for debugging/diagnostics
 
 // Batch lifecycle tracking
 @property (nonatomic, strong, readwrite) NSMutableSet<NSNumber *> *pendingBatchIndices; // Requested from JS, not yet laid out
@@ -85,12 +87,15 @@ static const NSInteger kHysteresisMarginItems = 2;
         _shadowBufferMultiplier = 2.0; // Default: request 2x the mount range
         _horizontal = YES;
         _scrollOffset = CGPointZero;
+        _scrollVelocity = CGPointZero;
         _viewportSize = CGSizeZero;
         _totalItemCount = 0;
         _previousBufferRange = NSMakeRange(0, 0); // Initialize to empty range
         _previousOverscanRange = NSMakeRange(0, 0); // Step 6: Initialize to empty range
         _lastEmittedActivationMap = nil; // Initialize to nil
         _batchId = 0; // Initialize batch ID counter
+        _rangeSequenceId = 0; // Initialize range sequence counter
+        _lastRangeReason = @"init";
         
         // Initialize batch tracking sets
         _pendingBatchIndices = [NSMutableSet set];
@@ -368,6 +373,16 @@ static const NSInteger kHysteresisMarginItems = 2;
     if (startIndex >= endIndex) {
         startIndex = MAX(0, MIN(startIndex, itemCount - 1));
         endIndex = startIndex;
+    }
+
+    // Safe-range guard: avoid catastrophic fallback to head while scrolled
+    CGFloat defaultStep = self.isHorizontal ? self.owner.defaultItemSize.width : self.owner.defaultItemSize.height;
+    CGFloat guardThreshold = MAX(defaultStep * 2.0, 50.0); // align with Gemini3 proposal
+    BOOL suspiciousHeadRange = (startIndex == 0 && endIndex <= MAX(self.initialNumToRender, 10));
+    if (suspiciousHeadRange && startOffset > guardThreshold && self.cachedVisibleRange.length > 0) {
+        SCVVisibleRangeLog(@"⚠️ visibleRange guard: computed head range [%ld,%ld) while scrolled (offset=%.1f). Using cached=%@", 
+                           (long)startIndex, (long)endIndex, startOffset, NSStringFromRange(self.cachedVisibleRange));
+        return self.cachedVisibleRange;
     }
 
     // Phase 4: Cache the result
@@ -774,19 +789,40 @@ static const NSInteger kHysteresisMarginItems = 2;
             }
         }
         
-        // Phase 1: Emission Gating - Only emit when overscanRange changes or new indices needed
-        // This prevents emissions when only shadow buffer (bufferRange) changes, reducing flicker
+        // Phase 1: Emission Gating - emit only when something material changed
         BOOL overscanRangeChanged = !NSEqualRanges(overscanRange, _previousOverscanRange);
+        BOOL visibleItemsChanging = NO;
+        if (_lastEmittedActivationMap) {
+            for (NSInteger i = visibleRange.location; i < NSMaxRange(visibleRange); i++) {
+                NSNumber *idxNum = @(i);
+                NSString *oldState = _lastEmittedActivationMap[idxNum];
+                NSString *newState = activationMap[idxNum];
+                if (newState && (!oldState || ![newState isEqualToString:oldState])) {
+                    visibleItemsChanging = YES;
+                    break;
+                }
+            }
+        } else {
+            // First emission - ensure we emit to seed JS
+            visibleItemsChanging = YES;
+        }
         
-        // Only emit if overscanRange changed (which affects activation states) or new indices are needed
-        // Note: activationMap changes are redundant if we gate on overscanRange, since activation
-        // states are determined by overscanRange membership
-        BOOL shouldEmit = overscanRangeChanged || needed.count > 0;
+        BOOL shouldEmit = overscanRangeChanged || visibleItemsChanging || needed.count > 0;
         
-        SCVMemoryLog(@"📡 Emission decision: overscanRangeChanged=%@ (old=%@, new=%@), needed.count=%lu, shouldEmit=%@", 
+        NSMutableArray<NSString *> *reasonParts = [NSMutableArray array];
+        if (overscanRangeChanged) [reasonParts addObject:@"overscanChanged"];
+        if (visibleItemsChanging) [reasonParts addObject:@"visibleDelta"];
+        if (needed.count > 0) [reasonParts addObject:@"request"];
+        if (reasonParts.count == 0) [reasonParts addObject:@"noop"];
+        NSString *reasonCode = [reasonParts componentsJoinedByString:@","];
+        self.lastRangeReason = reasonCode;
+        
+        SCVMemoryLog(@"📡 Emission decision: overscanChanged=%@, visibleItemsChanging=%@, needed.count=%lu, reason=%@, prevOverscan=%@, newOverscan=%@", 
                      overscanRangeChanged ? @"YES" : @"NO",
-                     NSStringFromRange(_previousOverscanRange), NSStringFromRange(overscanRange),
-                     (unsigned long)needed.count, shouldEmit ? @"YES" : @"NO");
+                     visibleItemsChanging ? @"YES" : @"NO",
+                     (unsigned long)needed.count,
+                     reasonCode,
+                     NSStringFromRange(_previousOverscanRange), NSStringFromRange(overscanRange));
         
         if (shouldEmit) {
             // Calculate activationMapDelta (only changed indices)
@@ -814,23 +850,31 @@ static const NSInteger kHysteresisMarginItems = 2;
         
             // Increment batch ID (monotonic)
             _batchId++;
+            _rangeSequenceId++;
+            NSInteger sequenceId = _rangeSequenceId;
             
             // Track pending batch indices (items requested from JS)
             for (NSNumber *idx in needed) {
                 [self.pendingBatchIndices addObject:idx];
             }
             
-            SCVMemoryLog(@"requestItemsIfNeeded: Emitting delta-based onUpdateIndices - bufferRange=%@, overscanRange=%@ (changed: %@), delta.count=%lu, needed.count=%lu, batchId=%ld", 
+            SCVMemoryLog(@"requestItemsIfNeeded: Emitting delta-based onUpdateIndices - bufferRange=%@, overscanRange=%@ (changed: %@), delta.count=%lu, needed.count=%lu, batchId=%ld, seqId=%ld, reason=%@", 
                          NSStringFromRange(bufferRange), NSStringFromRange(overscanRange),
                          overscanRangeChanged ? @"YES" : @"NO",
-                         (unsigned long)activationMapDelta.count, (unsigned long)needed.count, (long)_batchId);
+                         (unsigned long)activationMapDelta.count, (unsigned long)needed.count, (long)_batchId, (long)sequenceId, reasonCode);
             
             // Emit delta-based event (Step 3)
             [self.eventBus emitUpdateIndices:needed 
                           activationMapDelta:activationMapDelta 
                                  bufferRange:bufferRange 
                                overscanRange:overscanRange 
-                                     batchId:_batchId];
+                                     batchId:_batchId
+                                  sequenceId:sequenceId
+                                  reasonCode:reasonCode
+                                scrollOffset:self.scrollOffset
+                                viewportSize:self.viewportSize
+                              scrollVelocity:self.scrollVelocity
+                                visibleRange:visibleRange];
             
             // Step 6: Update previous ranges and activation map for next comparison
             _previousBufferRange = bufferRange;

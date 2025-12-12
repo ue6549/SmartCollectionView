@@ -70,6 +70,7 @@
     _cumulativeOffsets = [NSMutableArray array];
     _childViewRegistry = [NSMutableDictionary dictionary];
     _renderedIndices = [NSMutableSet set];
+    _mountedIndices = [NSMutableSet set];
     
 #if SCV_LOG_FRAME || SCV_LOG_FLICKER
     // Instrumentation: Initialize flicker diagnosis tracking (only if enabled)
@@ -1290,6 +1291,9 @@
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView
 {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+
     // Mark as scrolled on first scroll
     if (!_hasScrolled && (scrollView.contentOffset.x != 0 || scrollView.contentOffset.y != 0)) {
         _hasScrolled = YES;
@@ -1305,6 +1309,7 @@
     if (scrollView.isTracking || scrollView.isDecelerating) {
         velocity = [scrollView.panGestureRecognizer velocityInView:scrollView];
     }
+    self.scheduler.scrollVelocity = velocity;
     [self.eventBus emitScrollWithOffset:scrollView.contentOffset
                                 velocity:velocity
                                  content:scrollView.contentSize
@@ -1358,6 +1363,8 @@
         [self.updateVisibleItemsTimer invalidate];
         self.updateVisibleItemsTimer = nil;
     }
+
+    [CATransaction commit];
 }
 
 - (void)scrollViewWillBeginDragging:(UIScrollView *)scrollView
@@ -1662,12 +1669,17 @@
                     // Removed verbose "already mounted with correct frame" log to reduce noise
                 } else {
                     // Item is marked as mounted but not in containerView
-                    // This might be React Native reconciling - don't interfere here
-                    // The item will be properly added via addVirtualItem when reconciliation completes
-                    // Or it will be remounted via mountItemAtIndex if it's in rangeToMount
-                    SCVLog(@"⚠️  Item %ld marked as mounted but not in containerView (superview: %@) - deferring to addVirtualItem/mountItemAtIndex", 
+                    // This means it was removed from the hierarchy (e.g. during reconciliation) but we still track it as mounted
+                    SCVLog(@"⚠️  Item %ld marked as mounted but not in containerView (superview: %@) - Re-mounting", 
                            (long)i, item.superview ? NSStringFromClass([item.superview class]) : @"nil");
-                    // Don't try to fix it here - this prevents flickering from interfering with reconciliation
+                    
+                    // Force re-mount logic:
+                    // 1. Remove from mounted indices temporarily to pass the check in mountItemAtIndex
+                    [_mountedIndices removeObject:indexNumber];
+                    // 2. Call mountItemAtIndex to re-add to view hierarchy
+                    [self mountItemAtIndex:i];
+                    
+                    updatedCount++;
                 }
             }
             mountedCount++;

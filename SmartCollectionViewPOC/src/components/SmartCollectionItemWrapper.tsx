@@ -59,12 +59,14 @@ export const SmartCollectionItemWrapper = memo(function SmartCollectionItemWrapp
   );
 }, (prevProps, nextProps) => {
   // Custom comparison: only re-render if props actually changed
+  // Note: We don't compare children because renderItem creates new element references
+  // on every render, which would break memoization. React's key-based reconciliation
+  // ensures the correct children are rendered even if we skip this comparison.
   return (
     prevProps.index === nextProps.index &&
     prevProps.activationState === nextProps.activationState &&
     prevProps.estimatedSize.width === nextProps.estimatedSize.width &&
-    prevProps.estimatedSize.height === nextProps.estimatedSize.height &&
-    prevProps.children === nextProps.children
+    prevProps.estimatedSize.height === nextProps.estimatedSize.height
   );
 });
 

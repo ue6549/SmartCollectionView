@@ -7,6 +7,12 @@ const SCV_JS_DEBUG = false; // Enable JS debug logs
 const SCV_JS_FLICKER_DEBUG = false; // Enable flicker diagnostics
 const SCV_JS_RENDER_DEBUG = false; // Enable render tracking
 const SCV_JS_STATE_DEBUG = false; // Enable state change tracking
+const SCV_JS_SEQ_DEBUG = false; // Enable sequence/ordering debug
+
+// Sticky eviction tuning (JS-side)
+const JS_EVICTION_DELAY_MS = 150; // time-based hysteresis before eviction
+const JS_EVICTION_MARGIN_ITEMS = 2; // distance-based hysteresis beyond buffer
+const JS_FLICKER_WINDOW_MS = 200; // window to flag unmount/remount flicker
 
 const SCVJSLog = (message: string, ...args: any[]) => {
   if (SCV_JS_DEBUG) {
@@ -44,7 +50,13 @@ interface UpdateIndicesEvent {
   activationMapDelta: Record<number, 'active' | 'placeholder'>; // Delta (only changed indices)
   bufferRange: [number, number]; // [start, end] inclusive
   overscanRange: [number, number]; // [start, end] inclusive
+  visibleRange: [number, number]; // [start, end] inclusive
   batchId: number; // Monotonic batch ID for ordering
+  sequenceId: number; // Monotonic sequence ID for range emissions
+  reasonCode: string; // Reason emitted by native (diagnostic)
+  scrollOffset: { x: number; y: number };
+  viewportSize: { width: number; height: number };
+  scrollVelocity: { x: number; y: number };
 }
 
 interface VisibleRangeChangeEvent {
@@ -200,6 +212,12 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   
   // Cache for per-index getItemSize results (ensures stable references for React.memo)
   const estimatedSizeCacheRef = useRef(new Map<number, {width: number, height: number}>());
+  const mountedSetRef = useRef<Set<number>>(new Set());
+  const pendingEvictionsRef = useRef<Map<number, number>>(new Map());
+  const lastUnmountRef = useRef<Map<number, number>>(new Map());
+  const lastSeqIdRef = useRef<number>(-1);
+  const lastBatchIdRef = useRef<number>(-1); // Track last batch ID for ordering
+  const visibleRangeRef = useRef<[number, number]>([0, -1]);
   
   // Instrumentation: Track activation flips per index (only if enabled)
   const activationFlipCounts = SCV_JS_FLICKER_DEBUG 
@@ -209,13 +227,18 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   // Instrumentation: Track render causes (only if enabled)
   const renderCountRef = SCV_JS_RENDER_DEBUG ? useRef(0) : null;
   const lastRenderReasonRef = SCV_JS_RENDER_DEBUG ? useRef<string>('initial') : null;
-  const lastBatchIdRef = useRef<number>(-1); // Track last batch ID for ordering
   
   // Reset when data changes
   useEffect(() => {
     setRenderedIndices([]);
     setActivationStates({});
     estimatedSizeCacheRef.current.clear(); // Clear size cache when data changes
+    mountedSetRef.current.clear();
+    pendingEvictionsRef.current.clear();
+    lastUnmountRef.current.clear();
+    lastSeqIdRef.current = -1;
+    lastBatchIdRef.current = -1;
+    visibleRangeRef.current = [0, -1];
     if (SCV_JS_FLICKER_DEBUG && activationFlipCounts) {
       activationFlipCounts.current.clear();
     }
@@ -280,71 +303,133 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
       activationMapDelta,
       bufferRange, 
       overscanRange,
-      batchId
+      visibleRange,
+      batchId,
+      sequenceId,
+      reasonCode,
+      scrollOffset,
+      viewportSize,
+      scrollVelocity,
     } = event.nativeEvent;
     const [start, end] = bufferRange;
+    const [visibleStart, visibleEnd] = visibleRange;
+    const now = Date.now();
 
-    // Ignore out-of-order events using batchId
+    // Sequence ordering (primary guard)
+    if (lastSeqIdRef.current >= sequenceId) {
+      if (SCV_JS_SEQ_DEBUG) {
+        SCVJSLog(`Ignoring out-of-order seq ${sequenceId} (last seq=${lastSeqIdRef.current}, reason=${reasonCode})`);
+      }
+      return;
+    }
+    lastSeqIdRef.current = sequenceId;
+
+    // Batch ordering (secondary guard)
     if (lastBatchIdRef.current >= batchId) {
-      SCVJSLog(`Ignoring out-of-order batch ${batchId} (last: ${lastBatchIdRef.current})`);
+      if (SCV_JS_SEQ_DEBUG) {
+        SCVJSLog(`Ignoring out-of-order batch ${batchId} (last batch=${lastBatchIdRef.current}, seq=${sequenceId})`);
+      }
       return;
     }
     lastBatchIdRef.current = batchId;
+    visibleRangeRef.current = visibleRange;
+    if (SCV_JS_SEQ_DEBUG) {
+      SCVJSLog(`Applying seq=${sequenceId}, batch=${batchId}, reason=${reasonCode}, buffer=[${start}, ${end}], visible=[${visibleStart}, ${visibleEnd}], velocity=(${scrollVelocity.x.toFixed(1)}, ${scrollVelocity.y.toFixed(1)}) offset=(${scrollOffset.x.toFixed(1)}, ${scrollOffset.y.toFixed(1)}) viewport=(${viewportSize.width}x${viewportSize.height})`);
+    }
 
     // Instrumentation: Track state change reason (only if enabled)
     if (SCV_JS_RENDER_DEBUG && lastRenderReasonRef) {
       lastRenderReasonRef.current = 'batched state update from onUpdateIndices';
     }
+
+    const mounted = mountedSetRef.current;
+    const pendingEvictions = pendingEvictionsRef.current;
+    const lastUnmounts = lastUnmountRef.current;
+
+    const evictionStart = Math.max(0, start - JS_EVICTION_MARGIN_ITEMS);
+    const evictionEnd = end + JS_EVICTION_MARGIN_ITEMS;
+    const hasVisibleRange = visibleStart <= visibleEnd;
+
+    // Promote additions from buffer/requested into mounted set
+    const promoteIndex = (idx: number) => {
+      if (!mounted.has(idx)) {
+        const lastUnmountAt = lastUnmounts.get(idx);
+        if (lastUnmountAt && now - lastUnmountAt <= JS_FLICKER_WINDOW_MS) {
+          SCVJSFlickerLog(`Flicker candidate: index ${idx} remounted within ${now - lastUnmountAt}ms (reason=${reasonCode}, seq=${sequenceId})`);
+        }
+      }
+      mounted.add(idx);
+      pendingEvictions.delete(idx);
+    };
+
+    for (let i = start; i <= end; i++) {
+      promoteIndex(i);
+    }
+    requestedIndices.forEach(promoteIndex);
     
+    // Sticky eviction: only remove when outside buffer+margin for delay AND not visible
+    for (const idx of Array.from(mounted)) {
+      const inBuffer = idx >= start && idx <= end;
+      const inVisible = hasVisibleRange && idx >= visibleStart && idx <= visibleEnd;
+      if (inBuffer || inVisible) {
+        pendingEvictions.delete(idx);
+        continue;
+      }
+
+      const pendingSince = pendingEvictions.get(idx);
+      if (!pendingSince) {
+        pendingEvictions.set(idx, now);
+        continue;
+      }
+
+      const withinMargin = idx >= evictionStart && idx <= evictionEnd;
+      if (withinMargin) {
+        continue;
+      }
+
+      if (now - pendingSince >= JS_EVICTION_DELAY_MS) {
+        mounted.delete(idx);
+        pendingEvictions.delete(idx);
+        lastUnmounts.set(idx, now);
+      }
+    }
+
+    const nextRendered = Array.from(mounted)
+      .filter(i => (i >= evictionStart && i <= evictionEnd) || (hasVisibleRange && i >= visibleStart && i <= visibleEnd))
+      .filter(i => i >= 0 && i < data.length)
+      .sort((a, b) => a - b);
+
     // BATCH STATE UPDATES: Use startTransition to batch both state updates together
     // This reduces renders by ~50% by combining both updates into a single render cycle
     startTransition(() => {
-      // Step 3: Additive merge for renderedIndices (add all indices in bufferRange)
-      // Phase 2: Stable array reference - return same array if contents are identical
       setRenderedIndices(prev => {
-        const next = new Set(prev);
-        // CRITICAL: Add ALL indices in bufferRange, not just requestedIndices
-        // requestedIndices may be limited by maxToRenderPerBatch, but we need to
-        // render all indices in the bufferRange for proper virtualization
-        for (let i = start; i <= end; i++) {
-          next.add(i);
-        }
-        // Also add requested indices (in case they're outside bufferRange - shouldn't happen but be safe)
-        requestedIndices.forEach(i => next.add(i));
-        // Prune indices outside bufferRange
-        const result = Array.from(next).filter(i => i >= start && i <= end).sort((a, b) => a - b);
-        
-        // Phase 2: Stable reference check - compare arrays element-by-element
-        // Return same array reference if contents are identical to prevent itemsToRender recalculation
-        if (prev.length === result.length && prev.every((v, i) => v === result[i])) {
-          // Contents are identical, return same reference to prevent unnecessary recalculation
+        if (prev.length === nextRendered.length && prev.every((v, i) => v === nextRendered[i])) {
           return prev;
         }
-        
-        // Contents changed, log and return new array
-        // Fix: Use spread operator to avoid mutating prev array
-        const prevStr = [...prev].sort((a, b) => a - b).join(',');
-        const resultStr = result.join(',');
-        SCVJSLog(`renderedIndices changed: [${prevStr}] -> [${resultStr}]`);
-        return result;
+        if (SCV_JS_DEBUG) {
+          const prevStr = [...prev].join(',');
+          const nextStr = nextRendered.join(',');
+          SCVJSLog(`renderedIndices changed: [${prevStr}] -> [${nextStr}]`);
+        }
+        return nextRendered;
       });
 
-      // Step 3: Delta merge for activationStates (only update changed indices)
+      // Step 3: Delta merge for activationStates (only update changed indices, keep only mounted)
       setActivationStates(prev => {
         // Start with all existing states (preserve everything)
         const next = { ...prev };
         
-        // Apply delta (only changed indices)
+        // Apply delta (only changed indices) but only if still mounted
         for (const [k, v] of Object.entries(activationMapDelta)) {
           const idx = Number(k);
-          if (idx >= start && idx <= end) {
+          if (mounted.has(idx)) {
             next[idx] = v as 'active' | 'placeholder';
           }
         }
         
-        // Prune for indices outside bufferRange only
+        // Prune for indices that are no longer mounted
         for (const i of Object.keys(next).map(Number)) {
-          if (i < start || i > end) {
+          if (!mounted.has(i)) {
             delete next[i];
           }
         }
@@ -497,3 +582,4 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
 };
 
 export default SmartCollectionView;
+

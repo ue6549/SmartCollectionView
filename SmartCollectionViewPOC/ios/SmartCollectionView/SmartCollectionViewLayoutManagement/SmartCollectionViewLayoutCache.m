@@ -33,6 +33,9 @@
 {
     SmartCollectionViewLayoutSpec *spec = [self specForIndex:index];
     if (spec) {
+        if (CGRectEqualToRect(spec.frame, frame)) {
+            return; // Avoid redundant layer updates
+        }
         spec.frame = frame;
         spec.timestamp = CACurrentMediaTime();
         spec.valid = YES;

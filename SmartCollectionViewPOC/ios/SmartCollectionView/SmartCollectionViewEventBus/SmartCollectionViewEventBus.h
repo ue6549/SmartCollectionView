@@ -24,7 +24,13 @@ NS_ASSUME_NONNULL_BEGIN
         activationMapDelta:(NSDictionary<NSNumber *, NSString *> *)activationMapDelta
                bufferRange:(NSRange)bufferRange
              overscanRange:(NSRange)overscanRange
-                   batchId:(NSInteger)batchId;
+                   batchId:(NSInteger)batchId
+                sequenceId:(NSInteger)sequenceId
+                reasonCode:(NSString *)reasonCode
+              scrollOffset:(CGPoint)scrollOffset
+              viewportSize:(CGSize)viewportSize
+            scrollVelocity:(CGPoint)scrollVelocity
+              visibleRange:(NSRange)visibleRange;
 - (void)emitScrollBeginDrag;
 - (void)emitScrollEndDrag;
 - (void)emitMomentumScrollBegin;

@@ -12,7 +12,7 @@
 #define SCV_LOG_MANAGER 0        // Manager logs
 #define SCV_LOG_SHADOW 0         // Shadow view logs
 #define SCV_LOG_REUSE_POOL 0     // Reuse pool logs
-#define SCV_LOG_DEBUG_MEMORY 0   // Memory leak debugging logs
+#define SCV_LOG_DEBUG_MEMORY 0   // Memory leak debugging logs (keep on)
 
 // Flicker diagnosis log types - DISABLED for profiling
 #define SCV_LOG_FLICKER 0        // Flicker-specific diagnostics
