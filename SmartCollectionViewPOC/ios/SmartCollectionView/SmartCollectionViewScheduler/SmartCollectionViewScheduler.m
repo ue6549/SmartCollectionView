@@ -8,7 +8,7 @@
 #import "SmartCollectionViewLogging.h"
 
 // Demote-only hysteresis margin (in items). Set to 0 to disable.
-static const NSInteger kHysteresisMarginItems = 2;
+static const NSInteger kHysteresisMarginItems = 5;
 
 @interface SmartCollectionViewScheduler ()
 
@@ -28,14 +28,10 @@ static const NSInteger kHysteresisMarginItems = 2;
 @property (nonatomic, assign) NSInteger rangeSequenceId; // Monotonic sequence for range emissions
 @property (nonatomic, copy) NSString *lastRangeReason; // Last emission reason for debugging/diagnostics
 
-// Batch lifecycle tracking
 @property (nonatomic, strong, readwrite) NSMutableSet<NSNumber *> *pendingBatchIndices; // Requested from JS, not yet laid out
-@property (nonatomic, strong) NSMutableSet<NSNumber *> *mountedBatchIndices; // Wrapper attached and child mounted
 @property (nonatomic, strong) NSMutableSet<NSNumber *> *laidOutBatchIndices; // layoutSubviews fired and size validated
 
-// Phase 4: Throttling and visibleRange stabilization
-@property (nonatomic, strong) CADisplayLink *requestThrottleLink; // Throttle requestItemsIfNeeded to frame rate
-@property (nonatomic, assign) BOOL hasPendingRequest; // Flag to indicate pending request
+// Phase 4: visibleRange stabilization (CADisplayLink removed - no longer needed)
 @property (nonatomic, assign) NSRange cachedVisibleRange; // Cached visibleRange result
 @property (nonatomic, assign) CGPoint cachedScrollOffset; // Scroll offset when visibleRange was cached
 @property (nonatomic, assign) CGSize cachedViewportSize; // Viewport size when visibleRange was cached
@@ -99,16 +95,14 @@ static const NSInteger kHysteresisMarginItems = 2;
         
         // Initialize batch tracking sets
         _pendingBatchIndices = [NSMutableSet set];
-        _mountedBatchIndices = [NSMutableSet set];
         _laidOutBatchIndices = [NSMutableSet set];
         
-        // Phase 4: Initialize throttling and caching
-        _hasPendingRequest = NO;
+        // Phase 4: Initialize caching (CADisplayLink removed)
         _cachedVisibleRange = NSMakeRange(0, 0);
         _cachedScrollOffset = CGPointZero;
         _cachedViewportSize = CGSizeZero;
         _visibleRangeCacheValid = NO;
-        _visibleRangeScrollThreshold = 20.0; // 20px threshold for cache invalidation (configurable via prop)
+        _visibleRangeScrollThreshold = 0.0; // Disabled - always recalculate fresh (was 20.0)
         
         // Priority 1: Initialize derived range caches
         _cachedOverscanRange = NSMakeRange(0, 0);
@@ -121,9 +115,7 @@ static const NSInteger kHysteresisMarginItems = 2;
 
 - (void)dealloc
 {
-    // Phase 4: Cleanup CADisplayLink
-    [self.requestThrottleLink invalidate];
-    self.requestThrottleLink = nil;
+    // No cleanup needed - CADisplayLink removed
 }
 
 - (void)updateCumulativeOffsets:(NSArray<NSNumber *> *)offsets
@@ -587,28 +579,10 @@ static const NSInteger kHysteresisMarginItems = 2;
     return bufferRange;
 }
 
-// Phase 4: Throttled version - called from CADisplayLink
-- (void)requestItemsIfNeededThrottled
-{
-    if (!self.hasPendingRequest) {
-        return;
-    }
-    
-    self.hasPendingRequest = NO;
-    [self requestItemsIfNeededInternal];
-}
-
 - (void)requestItemsIfNeeded
 {
-    // Phase 4: Throttle to frame rate using CADisplayLink
-    if (!self.requestThrottleLink) {
-        self.requestThrottleLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(requestItemsIfNeededThrottled)];
-        self.requestThrottleLink.preferredFramesPerSecond = 60;
-        [self.requestThrottleLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-    }
-    
-    // Mark that we have a pending request
-    self.hasPendingRequest = YES;
+    // Direct call - no throttling (was CADisplayLink-based, now simplified)
+    [self requestItemsIfNeededInternal];
 }
 
 - (void)requestItemsIfNeededInternal
@@ -991,7 +965,6 @@ static const NSInteger kHysteresisMarginItems = 2;
     // 5. Clear completed batch
     NSArray<NSNumber *> *completedIndices = [self.pendingBatchIndices allObjects];
     [self.pendingBatchIndices removeAllObjects];
-    [self.mountedBatchIndices removeAllObjects];
     [self.laidOutBatchIndices removeAllObjects];
     
     SCVLog(@"🧹 Batch cleared: %lu items completed", (unsigned long)completedIndices.count);
@@ -1004,15 +977,9 @@ static const NSInteger kHysteresisMarginItems = 2;
 
 - (void)markItemMounted:(NSInteger)index
 {
-    NSNumber *indexNum = @(index);
-    
-    // Track that this item is mounted (for batch tracking)
-    if ([self.pendingBatchIndices containsObject:indexNum]) {
-        [self.mountedBatchIndices addObject:indexNum];
-        SCVLog(@"📌 Item %ld mounted (pending: %lu, mounted: %lu)", 
-               (long)index, (unsigned long)self.pendingBatchIndices.count,
-               (unsigned long)self.mountedBatchIndices.count);
-    }
+    // Previously tracked mountedBatchIndices but this was unused
+    // Keeping method signature for compatibility but no-op for now
+    SCVLog(@"📌 Item %ld mounted (tracking disabled)", (long)index);
 }
 
 - (BOOL)isItemPending:(NSInteger)index

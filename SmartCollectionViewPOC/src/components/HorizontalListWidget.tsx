@@ -13,17 +13,17 @@ interface HorizontalListWidgetProps {
   jsMargin?: number;
 }
 
-const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({ 
+const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
   useSmartCollection = false,
   longestItemPosition = 'last',
   jsMargin = 1,
 }) => {
   const [products] = useState(() => generateMockProducts(250, { longestItemPosition }));
-  
+
   const renderProductCard = ({ item, index }: { item: ProductCardType; index: number }) => {
     return <ProductCard key={item.id} product={item} index={index} />;
   };
-  
+
   if (useSmartCollection) {
     return (
       <View style={styles.container}>
@@ -33,7 +33,7 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
             Horizontal Product List ({products.length} items)
           </Text>
         </View>
-        
+
         <View style={styles.listContainer}>
           <SmartCollectionView
             data={products}
@@ -42,16 +42,16 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
             horizontal
             initialNumToRender={4}
             maxToRenderPerBatch={3}
-            overscanCount={1}
-            overscanLength={2}
-            defaultItemSize={{width: screenWidth * 0.4 + 16, height: 200}}
+            overscanCount={15}
+            overscanLength={8}
+            defaultItemSize={{ width: screenWidth * 0.4 + 16, height: 200 }}
             jsMargin={jsMargin}
           />
         </View>
       </View>
     );
   }
-  
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
@@ -60,7 +60,7 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
           Horizontal Product List ({products.length} items)
         </Text>
       </View>
-      
+
       <View style={styles.listContainer}>
         <FlatList
           data={products}

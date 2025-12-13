@@ -12,7 +12,7 @@
 #define SCV_LOG_MANAGER 0        // Manager logs
 #define SCV_LOG_SHADOW 0         // Shadow view logs
 #define SCV_LOG_REUSE_POOL 0     // Reuse pool logs
-#define SCV_LOG_DEBUG_MEMORY 0   // Memory leak debugging logs (keep on)
+#define SCV_LOG_DEBUG_MEMORY 1   // Memory leak debugging logs (keep on)
 
 // Flicker diagnosis log types - DISABLED for profiling
 #define SCV_LOG_FLICKER 0        // Flicker-specific diagnostics
@@ -20,10 +20,16 @@
 #define SCV_LOG_FRAME 0          // Frame update tracking
 #define SCV_LOG_STATE 0          // State change tracking
 #define SCV_LOG_PERF 0           // Performance markers
-#define SCV_LOG_VISIBLE_RANGE 0  // VisibleRange calculation debugging
+#define SCV_LOG_VISIBLE_RANGE 1  // VisibleRange calculation debugging
 
 // Investigation: View hierarchy changes - tracks when views lose superview
 #define SCV_LOG_HIERARCHY 1      // Track insertReactSubview, removeReactSubview, superview changes
+
+// Mounting layer: Tracks view movement between holder and container
+#define SCV_LOG_MOUNTING 1       // Track mounting layer operations (holder ↔ container)
+
+// Iron Dome: Diagnose frame and hierarchy interference from React
+#define SCV_LOG_IRONDOME 1       // Track reactSetFrame, setFrame, superview changes
 
 #ifdef DEBUG
     // General SCV logs
@@ -109,6 +115,20 @@
     #else
         #define SCVHierarchyLog(fmt, ...)
     #endif
+    
+    // Mounting layer logs
+    #if SCV_LOG_MOUNTING
+        #define SCVMountingLog(fmt, ...) NSLog(@"[SCVMounting] " fmt, ##__VA_ARGS__)
+    #else
+        #define SCVMountingLog(fmt, ...)
+    #endif
+    
+    // Iron Dome diagnostic logs
+    #if SCV_LOG_IRONDOME
+        #define SCVIronDomeLog(fmt, ...) NSLog(@"[SCVIronDome] " fmt, ##__VA_ARGS__)
+    #else
+        #define SCVIronDomeLog(fmt, ...)
+    #endif
 #else
     // Release builds - all logs disabled
     #define SCVLog(fmt, ...)
@@ -123,5 +143,7 @@
     #define SCVPerfLog(fmt, ...)
     #define SCVVisibleRangeLog(fmt, ...)
     #define SCVHierarchyLog(fmt, ...)
+    #define SCVMountingLog(fmt, ...)
+    #define SCVIronDomeLog(fmt, ...)
 #endif
 

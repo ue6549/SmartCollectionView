@@ -53,6 +53,10 @@
 @end
 
 @implementation SmartCollectionView
+{
+    // _reactChildrenHolder removed - replaced by Gatekeeper Pattern
+    NSMutableArray<UIView *> *_allReactChildren; // Track ALL React children (mounted + unmounted)
+}
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
@@ -71,6 +75,7 @@
     _childViewRegistry = [NSMutableDictionary dictionary];
     _renderedIndices = [NSMutableSet set];
     _mountedIndices = [NSMutableSet set];
+    _allReactChildren = [NSMutableArray array]; // Gatekeeper: Track all React children
     
 #if SCV_LOG_FRAME || SCV_LOG_FLICKER
     // Instrumentation: Initialize flicker diagnosis tracking (only if enabled)
@@ -113,10 +118,10 @@
     _scrollView = [[UIScrollView alloc] initWithFrame:self.bounds];
     _scrollView.delegate = self;
     _scrollView.showsHorizontalScrollIndicator = NO;
-    _scrollView.showsVerticalScrollIndicator = NO;
+    _scrollView.showsHorizontalScrollIndicator = YES;
+    _scrollView.showsVerticalScrollIndicator = YES;
     _scrollView.bounces = YES;
     _scrollView.scrollEnabled = YES;
-    _scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self addSubview:_scrollView];
     
     // Create container view for items
@@ -158,48 +163,179 @@
     }
 }
 
-- (void)didAddSubview:(UIView *)subview
+#pragma mark - FULL GATEKEEPER PATTERN: View Management
+
+// CRITICAL: Block RCTView's default behavior
+- (void)didUpdateReactSubviews
 {
-    [super didAddSubview:subview];
+    // INTENTIONAL NO-OP
+    // RCTView's implementation adds all reactSubviews to self.
+    // We strictly forbid this to prevent hierarchy thrashing.
+    SCVMountingLog(@"🛡️ Gatekeeper: Blocked didUpdateReactSubviews auto-reparenting");
+}
+
+- (void)insertReactSubview:(UIView *)subview atIndex:(NSInteger)atIndex
+{
+    // 1. LOGICAL TREE: Track the child
+    if (!subview) return;
     
-    // BREAKPOINT: Set breakpoint here to see when React Native adds children
-    // Diagnostic: Log when any subview is added (including our internal ones)
-    SCVLog(@"🔷 didAddSubview: %@ (tag: %@, isReactChild: %@, my tag: %@)", 
-           NSStringFromClass([subview class]), subview.reactTag, subview.reactTag ? @"YES" : @"NO", self.reactTag);
+    // 1. LOGICAL TREE: Track the child
+    // Note: We use addObject instead of insertObject:atIndex: because React may add items
+    // out of order (e.g., indices 0, 5, 10) based on virtualization. The atIndex parameter
+    // from React refers to the position in React's shadow tree, not our array order.
+    // Our array just needs to track all children, order doesn't matter for reactSubviews.
+    [_allReactChildren addObject:subview];
     
-    // If this is a React child (has reactTag), register it
-    if (subview.reactTag && subview != _scrollView && subview != _containerView) {
-        NSInteger dataIndex = NSNotFound;
+    // 2. ILLUSION: Set up weak reference for the child to report us as parent
+    if ([subview isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *item = (SmartCollectionItem *)subview;
+        item.smartCollectionViewReference = self;
         
-        // Check if this is a SmartCollectionItem - use its index prop (data index)
-        if ([subview isKindOfClass:[SmartCollectionItem class]]) {
-            SmartCollectionItem *item = (SmartCollectionItem *)subview;
-            dataIndex = item.index;
-            NSString *activationState = item.activationState ?: @"nil";
-            SCVLog(@"✅ didAddSubview: SmartCollectionItem with data index %ld, activationState=%@, reactTag=%@", 
-                   (long)dataIndex, activationState, item.reactTag);
-            
-            // Log placeholder items specifically
-            if ([activationState isEqualToString:@"placeholder"]) {
-                SCVLog(@"🎯 PLACEHOLDER ITEM DETECTED: index=%ld, reactTag=%@, frame=%@", 
-                       (long)dataIndex, item.reactTag, NSStringFromCGRect(item.frame));
-            }
-        } else {
-            // Fallback: use reactSubviews position (for backward compatibility)
-            dataIndex = [self.reactSubviews indexOfObject:subview];
-            SCVLog(@"⚠️ didAddSubview: Non-SmartCollectionItem view, using reactSubviews index: %ld", (long)dataIndex);
-        }
+        // Register in our registry (by reactTag and by item.index)
+        _childViewRegistry[item.reactTag] = item;
+        [_virtualItems setObject:item forKey:@(item.index)];
         
-        if (dataIndex != NSNotFound && dataIndex >= 0) {
-            SCVLog(@"✅ didAddSubview: Registering React child at data index %ld, tag: %@", (long)dataIndex, subview.reactTag);
-            [self registerChildView:subview atIndex:dataIndex];
-        } else {
-            SCVLog(@"❌ didAddSubview: Could not determine data index for view %@", NSStringFromClass([subview class]));
-        }
-    } else {
-        SCVLog(@"⚠️ didAddSubview: Skipping view (no reactTag or is internal view): %@", NSStringFromClass([subview class]));
+        SCVMountingLog(@"🛡️ Gatekeeper: Registered item %ld (reactTag=%@), total tracked=%lu", 
+                      (long)item.index, item.reactTag, (unsigned long)_allReactChildren.count);
+    }
+    
+    // 3. PHYSICAL TREE: Do NOT add to hierarchy yet (wait for mount)
+}
+
+- (void)removeReactSubview:(UIView *)subview
+{
+    // GATEKEEPER: React's shadow tree removal does NOT affect our physical view hierarchy!
+    // We only remove from React's logical tracking arrays.
+    // Items remain in _containerView until OUR visibility tracker unmounts them.
+    
+    // 1. LOGICAL TREE: Untrack from React's array
+    if ([_allReactChildren containsObject:subview]) {
+        [_allReactChildren removeObject:subview];
+    }
+    
+    if ([subview isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *item = (SmartCollectionItem *)subview;
+        
+        // 2. PHYSICAL TREE: DO NOT unmount here!
+        // Let visibility tracker / unmountItemAtIndex handle physical hierarchy.
+        // This is the key to decoupling React's shadow tree from our view hierarchy.
+        BOOL isStillMounted = (item.superview == _containerView);
+        
+        // 3. Keep item in registries so we can still find it!
+        // Only clear when explicitly unmounted by our scheduler.
+        // DO NOT clear _virtualItems, _childViewRegistry, or smartCollectionViewReference here.
+        
+        SCVMountingLog(@"🛡️ Gatekeeper: Untracked item %ld from React tree (stillMounted=%@, container.subviews=%lu)", 
+                      (long)item.index, 
+                      isStillMounted ? @"YES" : @"NO",
+                      (unsigned long)_containerView.subviews.count);
     }
 }
+
+- (NSArray<UIView *> *)reactSubviews
+{
+    // Report our logical children to UIManager
+    return _allReactChildren;
+}
+
+#pragma mark - GATEKEEPER: Native Interception
+
+- (void)addSubview:(UIView *)view
+{
+    // ALLOW: Internal views
+    if (view == _scrollView || view == _containerView) {
+        [super addSubview:view];
+        return;
+    }
+    
+    // BLOCK: SmartCollectionItems trying to sneak in
+    if ([view isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *item = (SmartCollectionItem *)view;
+        SCVHierarchyLog(@"🚫 Gatekeeper: Blocked direct addSubview for item %ld. This view must be managed via mountItemAtIndex.", (long)item.index);
+        return;
+    }
+    
+    // ALLOW: Other views (scroll indicators, decorators)
+    [super addSubview:view];
+}
+
+- (void)insertSubview:(UIView *)view atIndex:(NSInteger)index
+{
+    if ([view isKindOfClass:[SmartCollectionItem class]]) {
+         SCVHierarchyLog(@"🚫 Gatekeeper: Blocked direct insertSubview for item.");
+         return;
+    }
+    [super insertSubview:view atIndex:index];
+}
+
+#pragma mark - Iron Dome Diagnostics: Subview Insertion Variants
+
+// IRON DOME: Log insertSubview:aboveSubview:
+- (void)insertSubview:(UIView *)view aboveSubview:(UIView *)siblingSubview
+{
+    if ([view isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *item = (SmartCollectionItem *)view;
+        SCVIronDomeLog(@"🚫 insertSubview:aboveSubview: blocked for item %ld", (long)item.index);
+        return;
+    }
+    SCVIronDomeLog(@"📎 insertSubview:aboveSubview: view=%@ above=%@", 
+                  NSStringFromClass([view class]),
+                  NSStringFromClass([siblingSubview class]));
+    [super insertSubview:view aboveSubview:siblingSubview];
+}
+
+// IRON DOME: Log insertSubview:belowSubview:
+- (void)insertSubview:(UIView *)view belowSubview:(UIView *)siblingSubview
+{
+    if ([view isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *item = (SmartCollectionItem *)view;
+        SCVIronDomeLog(@"🚫 insertSubview:belowSubview: blocked for item %ld", (long)item.index);
+        return;
+    }
+    SCVIronDomeLog(@"📎 insertSubview:belowSubview: view=%@ below=%@", 
+                  NSStringFromClass([view class]),
+                  NSStringFromClass([siblingSubview class]));
+    [super insertSubview:view belowSubview:siblingSubview];
+}
+
+// IRON DOME: Log exchangeSubviewAtIndex:withSubviewAtIndex:
+- (void)exchangeSubviewAtIndex:(NSInteger)index1 withSubviewAtIndex:(NSInteger)index2
+{
+    SCVIronDomeLog(@"🔀 exchangeSubviewAtIndex: %ld with %ld", (long)index1, (long)index2);
+    [super exchangeSubviewAtIndex:index1 withSubviewAtIndex:index2];
+}
+
+// IRON DOME: Log bringSubviewToFront:
+- (void)bringSubviewToFront:(UIView *)view
+{
+    if ([view isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *item = (SmartCollectionItem *)view;
+        SCVIronDomeLog(@"⬆️ bringSubviewToFront: item %ld", (long)item.index);
+    }
+    [super bringSubviewToFront:view];
+}
+
+// IRON DOME: Log sendSubviewToBack:
+- (void)sendSubviewToBack:(UIView *)view
+{
+    if ([view isKindOfClass:[SmartCollectionItem class]]) {
+        SmartCollectionItem *item = (SmartCollectionItem *)view;
+        SCVIronDomeLog(@"⬇️ sendSubviewToBack: item %ld", (long)item.index);
+    }
+    [super sendSubviewToBack:view];
+}
+
+// IRON DOME: Log setNeedsLayout on SmartCollectionView
+- (void)setNeedsLayout
+{
+    // Get abbreviated call stack
+    NSArray *symbols = [NSThread callStackSymbols];
+    NSString *caller = symbols.count > 1 ? [symbols[1] componentsSeparatedByString:@" "].lastObject : @"unknown";
+    
+    SCVIronDomeLog(@"🔧 SCV.setNeedsLayout (caller: %@)", caller);
+    [super setNeedsLayout];
+}
+
 
 // INVESTIGATION: Track when views are removed from hierarchy
 - (void)willRemoveSubview:(UIView *)subview
@@ -231,26 +367,22 @@
     }
 }
 
+#pragma mark - React Subview Management Override (Proposal 2: Separate Mounting Layer)
+
+// Proposal 2 methods removed - replaced by Gatekeeper above
+
+
 - (void)layoutSubviews
 {
-    [super layoutSubviews];
-    SCVLog(@"layoutSubviews called, bounds: %@, reactSubviews count: %lu", NSStringFromCGRect(self.bounds), (unsigned long)self.reactSubviews.count);
+    // CRITICAL: Do NOT call [super layoutSubviews]
+    // Calling super would trigger React's Yoga layout engine, which would try to position
+    // all views in reactSubviews (including our mounted items). Since Yoga doesn't know
+    // about our virtualization logic, it would stack them at (0,0) or apply incorrect layout.
+    // We are the authoritarian layout manager here - we dictate all positioning.
     
-    // Log all reactSubviews to see what React Native has created
-    if (self.reactSubviews.count > 0) {
-        SCVLog(@"📋 reactSubviews details:");
-        for (UIView *subview in self.reactSubviews) {
-            if ([subview isKindOfClass:[SmartCollectionItem class]]) {
-                SmartCollectionItem *item = (SmartCollectionItem *)subview;
-                SCVLog(@"  - SmartCollectionItem[%ld]: activationState=%@, reactTag=%@, frame=%@, superview=%@", 
-                       (long)item.index, item.activationState ?: @"nil", item.reactTag, 
-                       NSStringFromCGRect(item.frame), item.superview ? @"YES" : @"NO");
-            } else {
-                SCVLog(@"  - %@: reactTag=%@, frame=%@", NSStringFromClass([subview class]), 
-                       subview.reactTag, NSStringFromCGRect(subview.frame));
-            }
-        }
-    }
+    // [super layoutSubviews]; // INTENTIONALLY COMMENTED OUT
+    
+    SCVLog(@"layoutSubviews called, bounds: %@, reactSubviews count: %lu", NSStringFromCGRect(self.bounds), (unsigned long)self.reactSubviews.count);
     
     // Check if viewport size just became known (was zero, now non-zero)
     BOOL viewportJustBecameKnown = (self.scheduler.viewportSize.width == 0 && self.scheduler.viewportSize.height == 0) &&
@@ -263,23 +395,46 @@
     if (viewportJustBecameKnown) {
         SCVLog(@"Viewport just became known (%.2f x %.2f), triggering range recalculation with proper overscan/shadow buffer", 
                self.bounds.size.width, self.bounds.size.height);
-        // Request items to recalculate ranges with proper multipliers
-        // This will now use overscan and shadow buffer since viewport is known
         [self requestItemsForVisibleRange];
     }
     
-    // PERFORMANCE: Removed expensive loop that logged all reactSubviews
-    // This was O(n) and called on every layoutSubviews (very frequently during scrolling)
-    
-    // Update scroll view frame
+    // Update scroll view frame to match our bounds
     _scrollView.frame = self.bounds;
     
-    // Recompute layout if we have data and need it
-    // This handles both initial layout and when bounds become available after being zero
+    // CRITICAL: Enforce frames for all mounted items
+    // This prevents React from overwriting our carefully calculated positions
+    // We iterate through mounted indices and re-apply frames from layout cache
+    NSInteger enforcedCount = 0;
+    for (NSNumber *indexNumber in _mountedIndices) {
+        NSInteger index = [indexNumber integerValue];
+        SmartCollectionViewLayoutSpec *spec = [self.layoutCache specForIndex:index];
+        
+        if (spec) {
+            UIView *view = [self viewForItemAtIndex:index];
+            if (view && view.superview == _containerView) {
+                CGRect expectedFrame = spec.frame;
+                
+                // Only update if frame is different (avoid unnecessary updates)
+                if (!CGRectEqualToRect(view.frame, expectedFrame)) {
+                    SCVMountingLog(@"⚡️ Enforcing frame for item %ld: %@ -> %@", 
+                                  (long)index, 
+                                  NSStringFromCGRect(view.frame), 
+                                  NSStringFromCGRect(expectedFrame));
+                    view.frame = expectedFrame;
+                    enforcedCount++;
+                }
+            }
+        }
+    }
+    
+    if (enforcedCount > 0) {
+        SCVMountingLog(@"✅ Enforced frames for %ld mounted items", (long)enforcedCount);
+    }
+    
+    // Check if we have items to mount/update
     if ([self itemCount] > 0 && self.localData && self.localData.items.count > 0) {
         if (_needsFullRecompute || CGSizeEqualToSize(_scrollView.contentSize, CGSizeZero)) {
             // PERFORMANCE: Debounce recomputeLayout - don't recompute if we just did it recently
-            // This prevents flickering from multiple layout passes when scrolling stops
             CFTimeInterval now = CACurrentMediaTime();
             if (now - _lastRecomputeTime > 0.1) { // 100ms debounce
                 SCVLog(@"Triggering layout recompute - needsFullRecompute: %@, contentSize: %@", 
@@ -989,12 +1144,41 @@
     }
     
     SmartCollectionViewLayoutSpec *spec = [self.layoutCache specForIndex:index];
-    if (!spec) {
-        SCVLog(@"❌ mountItemAtIndex: No layout spec for index %ld", (long)index);
-        return;
+    CGRect frame;
+    
+    if (spec) {
+        frame = spec.frame;
+    } else {
+        // No spec exists - compute estimated frame using defaultItemSize and cumulative offsets
+        // This handles edge items that React created but layout hasn't computed yet (e.g., jsMargin items)
+        SCVLog(@"⚠️ mountItemAtIndex: No layout spec for index %ld, computing estimated frame", (long)index);
+        
+        CGFloat estimatedWidth = _defaultItemSize.width > 0 ? _defaultItemSize.width : 173.2;
+        CGFloat estimatedHeight = _defaultItemSize.height > 0 ? _defaultItemSize.height : 200;
+        
+        // Calculate x offset based on cumulative offsets or previous item
+        CGFloat xOffset = 0;
+        if (index > 0) {
+            // Try to get previous item's spec
+            SmartCollectionViewLayoutSpec *prevSpec = [self.layoutCache specForIndex:index - 1];
+            if (prevSpec) {
+                xOffset = CGRectGetMaxX(prevSpec.frame);
+            } else if (index < _cumulativeOffsets.count) {
+                xOffset = [_cumulativeOffsets[index] doubleValue];
+            } else {
+                // Fallback: estimate based on index * width
+                xOffset = estimatedWidth * index;
+            }
+        }
+        
+        frame = CGRectMake(xOffset, 0, estimatedWidth, estimatedHeight);
+        
+        // Cache this estimated spec so layoutSubviews can enforce it
+        [self.layoutCache setFrame:frame forIndex:index];
+        
+        SCVLog(@"📐 Created estimated layout spec for index %ld: %@", (long)index, NSStringFromCGRect(frame));
     }
-
-    CGRect frame = spec.frame;
+    
     if (CGRectIsEmpty(frame) || CGRectIsNull(frame)) {
         SCVLog(@"❌ mountItemAtIndex: Invalid frame %@ for index %ld", NSStringFromCGRect(frame), (long)index);
         return;
@@ -1015,33 +1199,27 @@
     // SmartCollectionItem should be positioned directly in containerView (no wrapper needed)
     // Activation state is handled by JS (children rendered only when activationState='active')
     
-    // Add item to containerView if it's not already there
-    // However, if item has a superview that's not _containerView, it might be React Native
-    // in the middle of reconciliation. In that case, defer to addVirtualItem which will
-    // handle it properly when React Native completes reconciliation.
-    if (item.superview == nil) {
-        // Item has no superview - safe to add directly
-        SCVLog(@"Adding SmartCollectionItem directly to containerView (index %ld, no superview)", (long)index);
-        SCVHierarchyLog(@"📥 ADD to containerView: index=%ld, reactTag=%@, containerSubviews=%lu (before add)",
-                        (long)index, item.reactTag, (unsigned long)_containerView.subviews.count);
+    // Gatekeeper Pattern: Items are tracked in _allReactChildren but not in any view hierarchy
+    // We simply add them to _containerView when mounting (they have no superview initially)
+    if (item.superview != _containerView) {
+        // Item is not in container - add it
+        SCVMountingLog(@"🚀 MOUNT: Adding item %ld to container", (long)index);
+        SCVMountingLog(@"   Before: container.subviews=%lu",
+                      (unsigned long)_containerView.subviews.count);
         [_containerView addSubview:item];
-        SCVLog(@"ContainerView frame: %@, subviews count: %lu", NSStringFromCGRect(_containerView.frame), (unsigned long)_containerView.subviews.count);
-        SCVHierarchyLog(@"📥 ADD complete: index=%ld, containerSubviews=%lu (after add)",
-                        (long)index, (unsigned long)_containerView.subviews.count);
+        SCVMountingLog(@"   After: container.subviews=%lu",
+                      (unsigned long)_containerView.subviews.count);
+    } else if (item.superview == nil) {
+        // Item has no superview - add directly to container
+        SCVMountingLog(@"🚀 MOUNT: Adding item %ld to container (no superview)", (long)index);
+        [_containerView addSubview:item];
     } else if (item.superview != _containerView) {
-        // Item has a superview but it's not _containerView
-        // This might be React Native's temporary view hierarchy during reconciliation
-        // Remove from old superview and add to containerView
-        // This is safe because mountItemAtIndex is called when we explicitly want to mount an item
-        SCVLog(@"Removing item from old superview: %@ (mountItemAtIndex)", NSStringFromClass([item.superview class]));
-        SCVHierarchyLog(@"📤 MOVE to containerView: index=%ld, reactTag=%@, oldSuperview=%@, containerSubviews=%lu (before)",
-                        (long)index, item.reactTag, NSStringFromClass([item.superview class]), (unsigned long)_containerView.subviews.count);
-        [item removeFromSuperview];
-        SCVLog(@"Adding SmartCollectionItem directly to containerView (index %ld)", (long)index);
+        // Item has unexpected superview - move to container
+        SCVMountingLog(@"⚠️ MOUNT: Item %ld has unexpected superview %@, moving to container",
+                      (long)index, NSStringFromClass([item.superview class]));
         [_containerView addSubview:item];
-        SCVHierarchyLog(@"📤 MOVE complete: index=%ld, containerSubviews=%lu (after)",
-                        (long)index, (unsigned long)_containerView.subviews.count);
     }
+    // else: item is already in _containerView, just update frame below
     
     // Update frame if item is in containerView (always update position for mounted items)
     if (item.superview == _containerView) {
@@ -1131,11 +1309,16 @@
 - (void)unmountItemAtIndex:(NSInteger)index
 {
     if ([_mountedIndices containsObject:@(index)]) {
-        // SmartCollectionItem is positioned directly in containerView
+        // Gatekeeper Pattern: Simply remove item from _containerView
+        // Items remain tracked in _allReactChildren but have no superview when unmounted
         UIView *item = [self viewForItemAtIndex:index];
         if (item && item.superview == _containerView) {
-            [item removeFromSuperview];
-            SCVLog(@"Unmounted SmartCollectionItem at index %ld", (long)index);
+            SCVMountingLog(@"📤 UNMOUNT: Removing item %ld from container", (long)index);
+            SCVMountingLog(@"   Before: container.subviews=%lu",
+                          (unsigned long)_containerView.subviews.count);
+            [item removeFromSuperview]; // Detach from container
+            SCVMountingLog(@"   After: container.subviews=%lu",
+                          (unsigned long)_containerView.subviews.count);
         }
         [_mountedIndices removeObject:@(index)];
     }

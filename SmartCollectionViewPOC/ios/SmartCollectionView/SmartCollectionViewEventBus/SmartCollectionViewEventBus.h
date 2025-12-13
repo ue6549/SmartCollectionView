@@ -19,7 +19,6 @@ NS_ASSUME_NONNULL_BEGIN
                      content:(CGSize)contentSize
                      visible:(CGSize)visibleSize;
 - (void)emitVisibleRange:(NSRange)range;
-- (void)emitRequestItems:(NSArray<NSNumber *> *)indices;
 - (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
         activationMapDelta:(NSDictionary<NSNumber *, NSString *> *)activationMapDelta
                bufferRange:(NSRange)bufferRange

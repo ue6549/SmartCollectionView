@@ -43,7 +43,6 @@ RCT_EXPORT_VIEW_PROPERTY(totalItemCount, NSInteger)
 RCT_EXPORT_VIEW_PROPERTY(visibleRangeScrollThreshold, CGFloat)
 
 // Export events
-RCT_EXPORT_VIEW_PROPERTY(onRequestItems, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onUpdateIndices, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onVisibleRangeChange, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onScroll, RCTDirectEventBlock)

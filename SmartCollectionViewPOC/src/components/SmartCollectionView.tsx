@@ -74,7 +74,7 @@ interface ScrollEvent {
 
 interface SmartCollectionViewNativeProps {
   children?: React.ReactNode;
-  
+
   // Virtualization controls
   totalItemCount?: number;
   initialNumToRender?: number;
@@ -87,11 +87,11 @@ interface SmartCollectionViewNativeProps {
   initialOverscanLength?: number; // Optional: override overscanLength during initial mount
   initialShadowBufferMultiplier?: number; // Optional: override shadowBufferMultiplier during initial mount
   visibleRangeScrollThreshold?: number; // Threshold for invalidating visibleRange cache (default: 20px)
-  
+
   // Layout
   horizontal?: boolean;
-  defaultItemSize?: {width: number, height: number};
-  
+  defaultItemSize?: { width: number, height: number };
+
   // Events
   onRequestItems?: (event: NativeSyntheticEvent<RequestItemsEvent>) => void;
   onUpdateIndices?: (event: NativeSyntheticEvent<UpdateIndicesEvent>) => void;
@@ -102,7 +102,7 @@ interface SmartCollectionViewNativeProps {
   onMomentumScrollBegin?: (event: NativeSyntheticEvent<ScrollEvent>) => void;
   onMomentumScrollEnd?: (event: NativeSyntheticEvent<ScrollEvent>) => void;
   onScrollEndDecelerating?: (event: NativeSyntheticEvent<ScrollEvent>) => void;
-  
+
   style?: ViewStyle;
 }
 
@@ -127,9 +127,9 @@ interface SmartCollectionViewProps {
    * This ensures that even if SmartCollectionView recreates element references,
    * your row component won't re-render unnecessarily.
    */
-  renderItem: (info: {item: any, index: number}) => React.ReactElement;
+  renderItem: (info: { item: any, index: number }) => React.ReactElement;
   keyExtractor: (item: any, index: number) => string; // Required: stable identity for items
-  
+
   // Virtualization controls
   initialNumToRender?: number;        // Default: 10
   maxToRenderPerBatch?: number;       // Default: 10
@@ -141,7 +141,7 @@ interface SmartCollectionViewProps {
   initialOverscanLength?: number;     // Optional: override overscanLength during initial mount
   initialShadowBufferMultiplier?: number; // Optional: override shadowBufferMultiplier during initial mount
   visibleRangeScrollThreshold?: number; // Threshold for invalidating visibleRange cache (default: 20px)
-  
+
   // Layout
   horizontal?: boolean;
   /**
@@ -149,7 +149,7 @@ interface SmartCollectionViewProps {
    * Used as fallback when getItemSize is not provided or returns null.
    * This is the uniform size applied to every item by default.
    */
-  defaultItemSize?: {width: number, height: number};
+  defaultItemSize?: { width: number, height: number };
   /**
    * Per-index sizing function (follows FlatList's getItemLayout pattern).
    * Called for each item to get its estimated size.
@@ -159,8 +159,8 @@ interface SmartCollectionViewProps {
    * @param index - The index of the item
    * @returns Size object or null to use default
    */
-  getItemSize?: (item: any, index: number) => {width: number, height: number} | null;
-  
+  getItemSize?: (item: any, index: number) => { width: number, height: number } | null;
+
   // Events
   onRequestItems?: (event: NativeSyntheticEvent<RequestItemsEvent>) => void;
   onVisibleRangeChange?: (event: NativeSyntheticEvent<VisibleRangeChangeEvent>) => void;
@@ -170,11 +170,11 @@ interface SmartCollectionViewProps {
   onMomentumScrollBegin?: (event: NativeSyntheticEvent<ScrollEvent>) => void;
   onMomentumScrollEnd?: (event: NativeSyntheticEvent<ScrollEvent>) => void;
   onScrollEndDecelerating?: (event: NativeSyntheticEvent<ScrollEvent>) => void;
-  
+
   // Comparison mode
   useFlatList?: boolean;              // Toggle for performance comparison
   jsMargin?: number;                  // Small JS hysteresis margin around overscan (single-window mode)
-  
+
   style?: ViewStyle;
 }
 
@@ -195,10 +195,10 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
   initialShadowBufferMultiplier,
   visibleRangeScrollThreshold,
   horizontal = true,
-  defaultItemSize = {width: 100, height: 80},
+  defaultItemSize = { width: 100, height: 80 },
   getItemSize,
   useFlatList = false,
-  jsMargin = 1,
+  jsMargin = 0,
   onRequestItems,
   onVisibleRangeChange,
   onScroll,
@@ -212,15 +212,15 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
 }) => {
   // Initialize rendered indices - scheduler-driven (starts empty)
   const [renderedIndices, setRenderedIndices] = useState<number[]>([]);
-  const estimatedSizeCacheRef = useRef(new Map<number, {width: number; height: number}>());
-  
+  const estimatedSizeCacheRef = useRef(new Map<number, { width: number; height: number }>());
+
   const lastSeqIdRef = useRef<number>(-1);
   const lastBatchIdRef = useRef<number>(-1); // Track last batch ID for ordering
-  
+
   // Instrumentation: Track render causes (only if enabled)
   const renderCountRef = SCV_JS_RENDER_DEBUG ? useRef(0) : null;
   const lastRenderReasonRef = SCV_JS_RENDER_DEBUG ? useRef<string>('initial') : null;
-  
+
   // Reset when data changes
   useEffect(() => {
     setRenderedIndices([]);
@@ -228,23 +228,23 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
     lastBatchIdRef.current = -1;
     estimatedSizeCacheRef.current.clear();
   }, [data]); // Changed from data.length to data reference
-  
+
   // Instrumentation: Track render causes (only if enabled)
   useEffect(() => {
     estimatedSizeCacheRef.current.clear();
   }, [getItemSize]);
-  
+
   // Instrumentation: Track render causes (only if enabled)
   useEffect(() => {
     if (!SCV_JS_RENDER_DEBUG || !renderCountRef || !lastRenderReasonRef) return;
     renderCountRef.current++;
     SCVJSRenderLog(`Render #${renderCountRef.current} - Reason: ${lastRenderReasonRef.current}`);
   });
-  
+
   // Handle native update indices (new primary event)
   const handleUpdateIndices = useCallback((event: NativeSyntheticEvent<UpdateIndicesEvent>) => {
-    const { 
-      bufferRange, 
+    const {
+      bufferRange,
       overscanRange,
       batchId,
       sequenceId,
@@ -301,7 +301,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
       });
     });
   }, [data.length, jsMargin]);
-  
+
   // Handle native request for more items (backward compatibility)
   const handleRequestItems = useCallback((event: NativeSyntheticEvent<RequestItemsEvent>) => {
     const { indices } = event.nativeEvent;
@@ -309,22 +309,22 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
       const newSet = new Set([...prev, ...indices]);
       return Array.from(newSet).sort((a, b) => a - b);
     });
-    
+
     // Call user's handler if provided
     if (onRequestItems) {
       onRequestItems(event);
     }
   }, [onRequestItems]);
-  
+
   // Helper to get estimated size for an index
   // CRITICAL: Must return stable object references for React.memo to work
   // Caches per-index results from getItemSize function
-  const getEstimatedItemSize = useCallback((index: number): {width: number, height: number} => {
+  const getEstimatedItemSize = useCallback((index: number): { width: number, height: number } => {
     // Check per-index cache first
     if (estimatedSizeCacheRef.current.has(index)) {
       return estimatedSizeCacheRef.current.get(index)!;
     }
-    
+
     // Try per-index sizing function first
     if (getItemSize && index >= 0 && index < data.length) {
       const perIndexSize = getItemSize(data[index], index);
@@ -334,7 +334,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
         return perIndexSize;
       }
     }
-    
+
     // Fall back to defaultItemSize (stable from props) or internal default
     return defaultItemSize ?? FLAT_LIST_DEFAULT_SIZE;
   }, [getItemSize, defaultItemSize, data]);
@@ -348,12 +348,12 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
         const item = data[index];
         const key = keyExtractor(item, index); // Use keyExtractor for stable identity
         const activationState: 'active' | 'placeholder' = 'active';
-        
+
         const children = renderItem({ item, index });
-        
+
         // Get estimated size for this index (kept for consistency, though placeholders are removed)
         const itemEstimatedSize = getEstimatedItemSize(index);
-        
+
         return (
           <SmartCollectionItemWrapper
             key={key} // Use keyExtractor result, NOT index
@@ -367,7 +367,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
         );
       });
   }, [renderedIndices, data, keyExtractor, renderItem, getEstimatedItemSize]);
-  
+
   // Log summary of what's being rendered
   useEffect(() => {
     if (itemsToRender.length > 0) {
@@ -380,7 +380,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
       SCVJSLog(`renderedIndices: [${renderedIndices.join(', ')}]`);
     }
   }, [itemsToRender.length, renderedIndices]);
-  
+
   // Convert getItemSize to object for native (native only accepts object)
   // Use first item's size or defaultItemSize as representative value
   const nativeDefaultItemSize = useMemo(() => {
@@ -392,7 +392,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
     }
     return defaultItemSize ?? FLAT_LIST_DEFAULT_SIZE;
   }, [getItemSize, defaultItemSize, data]);
-  
+
   const nativeProps: SmartCollectionViewNativeProps = {
     totalItemCount: data.length,
     initialNumToRender,
@@ -419,7 +419,7 @@ const SmartCollectionView: React.FC<SmartCollectionViewProps> = ({
     style,
     ...props,
   };
-  
+
   return (
     <SmartCollectionViewNative {...nativeProps}>
       {itemsToRender}

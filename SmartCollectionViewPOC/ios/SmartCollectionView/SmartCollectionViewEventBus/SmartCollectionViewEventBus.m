@@ -95,14 +95,7 @@ static const NSTimeInterval kDefaultRangeThrottleMs = 120.0;    // coarse update
     }
 }
 
-- (void)emitRequestItems:(NSArray<NSNumber *> *)indices
-{
-    if (!self.owner.onRequestItems || indices.count == 0) {
-        return;
-    }
 
-    self.owner.onRequestItems(@{ @"indices": indices });
-}
 
 - (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
         activationMapDelta:(NSDictionary<NSNumber *, NSString *> *)activationMapDelta

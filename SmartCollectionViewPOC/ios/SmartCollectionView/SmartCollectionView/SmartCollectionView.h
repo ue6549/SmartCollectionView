@@ -6,6 +6,8 @@
 @class SmartCollectionViewMountController;
 @class SmartCollectionViewEventBus;
 @class SmartCollectionViewScheduler;
+@class SmartCollectionView; // Forward declaration
+@class SmartCollectionItem; // Forward declaration
 
 @interface SmartCollectionView : RCTView <UIScrollViewDelegate>
 
@@ -28,7 +30,6 @@
 @property (nonatomic, assign) CGFloat visibleRangeScrollThreshold; // Threshold for invalidating visibleRange cache (default: 20px)
 
 // Events
-@property (nonatomic, copy) RCTDirectEventBlock onRequestItems;
 @property (nonatomic, copy) RCTDirectEventBlock onUpdateIndices;
 @property (nonatomic, copy) RCTDirectEventBlock onVisibleRangeChange;
 @property (nonatomic, copy) RCTDirectEventBlock onScroll;
