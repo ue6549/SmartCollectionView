@@ -17,6 +17,7 @@ const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 function App(): JSX.Element {
   const isDarkMode = useColorScheme() === 'dark';
   const [useSmartCollection, setUseSmartCollection] = useState(true);
+  const [jsMargin, setJsMargin] = useState(1);
 
   const backgroundStyle = {
     backgroundColor: isDarkMode ? '#000' : '#fff',
@@ -43,6 +44,23 @@ function App(): JSX.Element {
               Switch to {useSmartCollection ? 'FlatList' : 'SmartCollectionView'}
             </Text>
           </TouchableOpacity>
+
+          {useSmartCollection && (
+            <View style={styles.flagRow}>
+              <TouchableOpacity
+                style={styles.secondaryButton}
+                onPress={() => setJsMargin(m => Math.max(0, Math.min(3, m + 1)))}
+              >
+                <Text style={styles.secondaryText}>jsMargin + (now {jsMargin})</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.secondaryButton}
+                onPress={() => setJsMargin(m => Math.max(0, m - 1))}
+              >
+                <Text style={styles.secondaryText}>jsMargin -</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       );
     }
@@ -50,6 +68,7 @@ function App(): JSX.Element {
       <HorizontalListWidget 
         useSmartCollection={useSmartCollection} 
         longestItemPosition={item.longestItemPosition}
+        jsMargin={jsMargin}
       />
     );
   };

@@ -10,11 +10,13 @@ const { width: screenWidth } = Dimensions.get('window');
 interface HorizontalListWidgetProps {
   useSmartCollection?: boolean;
   longestItemPosition?: 'last' | 'secondLast' | 'thirdLast' | 'first' | number;
+  jsMargin?: number;
 }
 
 const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({ 
   useSmartCollection = false,
-  longestItemPosition = 'last'
+  longestItemPosition = 'last',
+  jsMargin = 1,
 }) => {
   const [products] = useState(() => generateMockProducts(250, { longestItemPosition }));
   
@@ -43,6 +45,7 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
             overscanCount={1}
             overscanLength={2}
             defaultItemSize={{width: screenWidth * 0.4 + 16, height: 200}}
+            jsMargin={jsMargin}
           />
         </View>
       </View>
