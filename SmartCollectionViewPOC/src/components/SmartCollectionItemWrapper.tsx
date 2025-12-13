@@ -36,7 +36,7 @@ export const SmartCollectionItemWrapper = memo(function SmartCollectionItemWrapp
     <NativeItem 
       index={index} 
       activationState={activationState}
-      style={{ position: 'absolute', width: estimatedSize.width, height: estimatedSize.height }}
+      style={{ position: 'absolute' }}
     >
       {children}
     </NativeItem>
