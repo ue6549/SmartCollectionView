@@ -22,6 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) NSInteger overscanCount;
 @property (nonatomic, assign) CGFloat overscanLength;
 @property (nonatomic, assign) CGFloat shadowBufferMultiplier; // Multiplier for request range beyond mount range (default: 2.0)
+@property (nonatomic, assign) NSInteger hysteresisMargin; // Demote-only hysteresis margin in items (default: 5)
 @property (nonatomic, assign, getter=isHorizontal) BOOL horizontal;
 
 @property (nonatomic, assign) CGPoint scrollOffset;
@@ -58,9 +59,6 @@ NS_ASSUME_NONNULL_BEGIN
 // Step 4: Pipelined batch requests
 - (void)requestNextBatchIfNeeded; // Request next batch after current batch completes
 - (void)handleScrollDuringBatch; // Smart merge when scroll happens during batch
-
-// Phase 4: Throttling
-- (void)requestItemsIfNeededThrottled; // Throttled version of requestItemsIfNeeded
 
 @end
 

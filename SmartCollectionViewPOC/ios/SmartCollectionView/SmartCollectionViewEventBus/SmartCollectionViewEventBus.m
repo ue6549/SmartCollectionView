@@ -68,33 +68,6 @@ static const NSTimeInterval kDefaultRangeThrottleMs = 120.0;    // coarse update
     }
 }
 
-- (void)emitVisibleRange:(NSRange)range
-{
-    if (!self.owner.onVisibleRangeChange) {
-        self.lastRangeDispatch = CACurrentMediaTime();
-        return;
-    }
-
-    NSUInteger lastIndex = (range.length == 0) ? range.location : (NSMaxRange(range) - 1);
-    self.pendingRangePayload = @{
-        @"first": @(range.location),
-        @"last": @(lastIndex)
-    };
-
-    NSTimeInterval now = CACurrentMediaTime();
-    NSTimeInterval throttleSeconds = MAX(self.rangeEventThrottle, 0.0) / 1000.0;
-    if (throttleSeconds <= 0 || (self.lastRangeDispatch == 0) || (now - self.lastRangeDispatch >= throttleSeconds)) {
-        [self dispatchRangePayload];
-    } else if (!self.rangeDispatchScheduled) {
-        self.rangeDispatchScheduled = YES;
-        NSTimeInterval delay = throttleSeconds - (now - self.lastRangeDispatch);
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            self.rangeDispatchScheduled = NO;
-            [self dispatchRangePayload];
-        });
-    }
-}
-
 
 
 - (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
@@ -192,15 +165,6 @@ static const NSTimeInterval kDefaultRangeThrottleMs = 120.0;    // coarse update
     }
     self.lastScrollDispatch = CACurrentMediaTime();
     self.owner.onScroll(self.pendingScrollPayload);
-}
-
-- (void)dispatchRangePayload
-{
-    if (!self.owner.onVisibleRangeChange || !self.pendingRangePayload) {
-        return;
-    }
-    self.lastRangeDispatch = CACurrentMediaTime();
-    self.owner.onVisibleRangeChange(self.pendingRangePayload);
 }
 
 @end

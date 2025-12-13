@@ -1576,9 +1576,6 @@
                                                                   selector:@selector(updateVisibleItems)
                                                                   userInfo:nil
                                                                    repeats:NO];
-
-    NSRange visibleRange = [self.scheduler visibleRange];
-    [self.eventBus emitVisibleRange:visibleRange];
     } else {
         // During overscroll, cancel any pending updates to prevent scroll position reset
         [self.updateVisibleItemsTimer invalidate];

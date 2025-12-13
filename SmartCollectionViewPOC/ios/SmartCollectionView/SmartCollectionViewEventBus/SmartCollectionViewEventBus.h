@@ -18,7 +18,6 @@ NS_ASSUME_NONNULL_BEGIN
                     velocity:(CGPoint)velocity
                      content:(CGSize)contentSize
                      visible:(CGSize)visibleSize;
-- (void)emitVisibleRange:(NSRange)range;
 - (void)emitUpdateIndices:(NSArray<NSNumber *> *)requestedIndices
         activationMapDelta:(NSDictionary<NSNumber *, NSString *> *)activationMapDelta
                bufferRange:(NSRange)bufferRange

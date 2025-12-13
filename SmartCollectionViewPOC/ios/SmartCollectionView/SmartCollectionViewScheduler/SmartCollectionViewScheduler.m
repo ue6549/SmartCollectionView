@@ -7,9 +7,6 @@
 #import "SmartCollectionViewEventBus.h"
 #import "SmartCollectionViewLogging.h"
 
-// Demote-only hysteresis margin (in items). Set to 0 to disable.
-static const NSInteger kHysteresisMarginItems = 5;
-
 @interface SmartCollectionViewScheduler ()
 
 @property (nonatomic, weak, readwrite) SmartCollectionView *owner;
@@ -76,6 +73,7 @@ static const NSInteger kHysteresisMarginItems = 5;
         _overscanCount = 5;
         _overscanLength = 0;
         _shadowBufferMultiplier = 2.0; // Default: request 2x the mount range
+        _hysteresisMargin = 5; // Default: 5 items hysteresis for demote prevention
         _horizontal = YES;
         _scrollOffset = CGPointZero;
         _scrollVelocity = CGPointZero;
@@ -537,8 +535,8 @@ static const NSInteger kHysteresisMarginItems = 5;
     // Active if: visible OR in overscan OR (in margin AND was previously active)
     NSInteger overscanStart = overscanRange.location;
     NSInteger overscanEnd = NSMaxRange(overscanRange) - 1;
-    NSInteger marginStart = MAX(0, overscanStart - kHysteresisMarginItems);
-    NSInteger marginEnd = MIN(self.totalItemCount - 1, overscanEnd + kHysteresisMarginItems);
+    NSInteger marginStart = MAX(0, overscanStart - self.hysteresisMargin);
+    NSInteger marginEnd = MIN(self.totalItemCount - 1, overscanEnd + self.hysteresisMargin);
     
     for (NSInteger i = bufferRange.location; i < bufferUpperBound; i++) {
         NSNumber *num = @(i);
@@ -547,7 +545,7 @@ static const NSInteger kHysteresisMarginItems = 5;
         
         BOOL isVisible = NSLocationInRange(i, visibleRange);
         BOOL inOverscan = NSLocationInRange(i, overscanRange);
-        BOOL inMargin = (kHysteresisMarginItems > 0) &&
+        BOOL inMargin = (self.hysteresisMargin > 0) &&
                         ((i >= marginStart && i < overscanStart) ||
                          (i > overscanEnd && i <= marginEnd));
         

@@ -44,7 +44,6 @@ RCT_EXPORT_VIEW_PROPERTY(visibleRangeScrollThreshold, CGFloat)
 
 // Export events
 RCT_EXPORT_VIEW_PROPERTY(onUpdateIndices, RCTDirectEventBlock)
-RCT_EXPORT_VIEW_PROPERTY(onVisibleRangeChange, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onScroll, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onScrollBeginDrag, RCTDirectEventBlock)
 RCT_EXPORT_VIEW_PROPERTY(onScrollEndDrag, RCTDirectEventBlock)
