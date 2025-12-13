@@ -19,23 +19,9 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
   jsMargin = 1,
 }) => {
   const [products] = useState(() => generateMockProducts(250, { longestItemPosition }));
-  const [maxItemHeight, setMaxItemHeight] = useState<number>(200);
-
-  const onItemLayout = (e: any) => {
-    const h = e?.nativeEvent?.layout?.height;
-    if (typeof h === 'number' && h > 0) {
-      setMaxItemHeight(prev => (h > prev ? h : prev));
-    }
-  };
-
-  const computedDefaultHeight = Math.max(200, maxItemHeight);
   
   const renderProductCard = ({ item, index }: { item: ProductCardType; index: number }) => {
-    return (
-      <View onLayout={onItemLayout}>
-        <ProductCard key={item.id} product={item} index={index} />
-      </View>
-    );
+    return <ProductCard key={item.id} product={item} index={index} />;
   };
   
   if (useSmartCollection) {
@@ -58,7 +44,7 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
             maxToRenderPerBatch={3}
             overscanCount={1}
             overscanLength={2}
-            defaultItemSize={{width: screenWidth * 0.4 + 16, height: computedDefaultHeight}}
+            defaultItemSize={{width: screenWidth * 0.4 + 16, height: 200}}
             jsMargin={jsMargin}
           />
         </View>
@@ -82,7 +68,7 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
           horizontal
           showsHorizontalScrollIndicator={false}
           keyExtractor={(item) => item.id}
-          style={{ backgroundColor: '#00ff00', height: computedDefaultHeight }} // Debug green background
+          style={{ backgroundColor: '#00ff00' }} // Debug green background
           contentContainerStyle={{ paddingHorizontal: 8 }}
         />
       </View>
@@ -115,6 +101,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#e0e0e0', // Debug background
     borderWidth: 2,
     borderColor: '#ff0000', // Debug red border
+    // Dynamic height based on max item height
   },
 });
 
