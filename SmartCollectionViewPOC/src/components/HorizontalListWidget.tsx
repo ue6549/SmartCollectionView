@@ -42,8 +42,8 @@ const HorizontalListWidget: React.FC<HorizontalListWidgetProps> = ({
             horizontal
             initialNumToRender={4}
             maxToRenderPerBatch={3}
-            overscanCount={15}
-            overscanLength={8}
+            // overscanCount={15}
+            overscanLength={1}
             defaultItemSize={{ width: screenWidth * 0.4 + 16, height: 200 }}
             jsMargin={jsMargin}
           />

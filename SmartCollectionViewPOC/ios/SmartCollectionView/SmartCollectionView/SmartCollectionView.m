@@ -165,12 +165,12 @@
 
 #pragma mark - FULL GATEKEEPER PATTERN: View Management
 
-// CRITICAL: Block RCTView's default behavior
+// CRITICAL: Block RCTView's default behavior - this is a "lie" to RN
 - (void)didUpdateReactSubviews
 {
     // INTENTIONAL NO-OP
-    // RCTView's implementation adds all reactSubviews to self.
-    // We strictly forbid this to prevent hierarchy thrashing.
+    // RCTView's default implementation adds all reactSubviews to self.
+    // We block this to prevent hierarchy thrashing - our mounting logic handles it.
     SCVMountingLog(@"🛡️ Gatekeeper: Blocked didUpdateReactSubviews auto-reparenting");
 }
 
@@ -1209,15 +1209,6 @@
         [_containerView addSubview:item];
         SCVMountingLog(@"   After: container.subviews=%lu",
                       (unsigned long)_containerView.subviews.count);
-    } else if (item.superview == nil) {
-        // Item has no superview - add directly to container
-        SCVMountingLog(@"🚀 MOUNT: Adding item %ld to container (no superview)", (long)index);
-        [_containerView addSubview:item];
-    } else if (item.superview != _containerView) {
-        // Item has unexpected superview - move to container
-        SCVMountingLog(@"⚠️ MOUNT: Item %ld has unexpected superview %@, moving to container",
-                      (long)index, NSStringFromClass([item.superview class]));
-        [_containerView addSubview:item];
     }
     // else: item is already in _containerView, just update frame below
     
